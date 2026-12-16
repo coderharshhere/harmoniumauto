@@ -13,6 +13,7 @@ const options = [
   'spread',
   'tune',
   'room',
+  'flow',
   'air',
   'vol',
 ]
