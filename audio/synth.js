@@ -14,14 +14,8 @@ export class HarmoniumSynth {
     this.bellowsGain = this.ctx.createGain()
     this.bellowsGain.gain.value = 0.9
 
-    // Bellows Air Tremolo LFO (Simulates the subtle air fluctuation of pumped bellows)
-    this.lfo = this.ctx.createOscillator()
-    this.lfoGain = this.ctx.createGain()
-    this.lfo.frequency.value = 4.0 // Air flutter rate (Hz)
-    this.lfoGain.gain.value = 0.02
-    this.lfo.connect(this.lfoGain)
-    this.lfoGain.connect(this.bellowsGain.gain)
-    this.lfo.start()
+    // Pressure follows the phrase. No periodic tremolo on held reeds.
+    this.flow = 0.72
 
     // 3-Band Acoustic Tone Filter (Harmonium timbre shaping)
     this.eqLow = this.ctx.createBiquadFilter()
@@ -33,14 +27,14 @@ export class HarmoniumSynth {
     this.eqMid.type = 'peaking'
     this.eqMid.frequency.value = 1100
     this.eqMid.Q.value = 0.9
-    this.eqMid.gain.value = 1.5
+    this.eqMid.gain.value = 0.6
 
     // Signature Brass Reed Formant Peak (2.4 kHz brass reed resonance)
     this.reedFormant = this.ctx.createBiquadFilter()
     this.reedFormant.type = 'peaking'
     this.reedFormant.frequency.value = 2400
     this.reedFormant.Q.value = 1.8
-    this.reedFormant.gain.value = 2.5
+    this.reedFormant.gain.value = 0.8
 
     // High-Cut Filter (Airflow dynamics modulated by bellows pressure)
     this.highCut = this.ctx.createBiquadFilter()
@@ -245,23 +239,24 @@ export class HarmoniumSynth {
   // Periodic Wave Fallback (Used if sample file is fetching or offline)
   // ----------------------------------------------------
   _createPeriodicWaves() {
-    // Fourier coefficients of a narrow asymmetric air pulse through a reed slot.
-    // A small second opening models the reverse swing of the tongue.
+    // Register-specific harmonic envelopes. A strong fundamental, a nasal
+    // third and a second cluster around the sixth give the reed its body.
+    const partials = {
+      bass: [1, 0.51, 0.34, 0.31, 0.17, 0.28, 0.11, 0.09, 0.04, 0.08, 0.03, 0.04],
+      male: [
+        1, 0.54, 0.34, 0.44, 0.18, 0.46, 0.1, 0.16, 0.06, 0.17, 0.04, 0.08, 0.02, 0.09, 0.01, 0.04,
+      ],
+      female: [1, 0.46, 0.59, 0.18, 0.29, 0.13, 0.16, 0.1, 0.03, 0.1, 0.045, 0.04],
+    }
     this.waves = {}
-    for (const [name, width, loss] of [
-      ['bass', 0.32, 0.12],
-      ['male', 0.22, 0.073],
-      ['female', 0.17, 0.058],
-    ]) {
-      const real = new Float32Array(49),
-        imag = new Float32Array(49)
-      for (let i = 1; i < 49; i++) {
-        const phase = Math.PI * i * width
-        const flow = Math.sin(phase) / phase + 0.2 * Math.cos(phase * 1.3)
-        const amplitude = flow * Math.exp(-loss * i) * Math.sqrt(i)
-        real[i] = amplitude * Math.cos(phase)
-        imag[i] = amplitude * Math.sin(phase)
-      }
+    for (const [name, amps] of Object.entries(partials)) {
+      const real = new Float32Array(amps.length + 1),
+        imag = new Float32Array(amps.length + 1)
+      amps.forEach((amp, i) => {
+        const phase = 0.37 * i * i
+        real[i + 1] = amp * Math.cos(phase)
+        imag[i + 1] = amp * Math.sin(phase)
+      })
       this.waves[name] = this.ctx.createPeriodicWave(real, imag)
     }
   }
@@ -311,22 +306,28 @@ export class HarmoniumSynth {
   // ----------------------------------------------------
   // Play Note (Authentic Real Reed Playback)
   // ----------------------------------------------------
-  noteOn(baseFrequency, noteId, velocity = 1, isCouplerNote = false) {
+  noteOn(baseFrequency, noteId, velocity = 1, isCouplerNote = false, connected = false) {
     const id = noteId + (isCouplerNote ? '_c' : '')
     if (this.activeNotes.has(id)) return
     const now = this.ctx.currentTime,
       frequency = baseFrequency * 2 ** (this.transposeSemitones / 12)
     const noteGain = this.ctx.createGain(),
       voices = []
-    const gain = isCouplerNote ? 0.14 : 0.25
-    const attack = 0.007 + 0.009 * (1.2 - this.bellowsPressure)
+    const automatic = noteId === 'live' || noteId.startsWith('play-')
+    const gain = isCouplerNote ? 0.105 : 0.225
+    const attack =
+      0.012 + this.flow * (connected ? 0.026 : 0.047) + 0.008 * (1.1 - this.bellowsPressure)
+    const target = gain * velocity
+    // Audible within a render quantum, then swell toward bellows pressure.
     noteGain.gain.setValueAtTime(0, now)
-    noteGain.gain.linearRampToValueAtTime(gain * velocity, now + attack)
+    noteGain.gain.linearRampToValueAtTime(target * 0.28, now + 0.005)
+    noteGain.gain.linearRampToValueAtTime(target, now + attack)
+    noteGain.gain.setTargetAtTime(target * (1 - 0.12 * this.flow), now + attack, 0.11)
     noteGain.connect(this.masterGain)
     for (const [type, mult, ratio, spread] of [
       ['bass', 0.5, 0.76, -1],
       ['male', 1, 1, 0],
-      ['female', 2, 0.52, 1],
+      ['female', 2, 0.32, 1],
     ]) {
       if (!this.activeStops[type]) continue
       const hz = frequency * mult
@@ -357,25 +358,75 @@ export class HarmoniumSynth {
       g.gain.value = ratio
       src.connect(filter).connect(g).connect(noteGain)
       src.start(now + (type === 'bass' ? 0.003 : 0))
+      src.reedRatio =
+        (src.frequency || src.playbackRate).value / (baseFrequency / (isCouplerNote ? 2 : 1))
       voices.push(src)
     }
-    if (voices.length && !isCouplerNote) {
+    if (voices.length && !isCouplerNote && !automatic) {
       const src = this.ctx.createBufferSource(),
         g = this.ctx.createGain()
       src.buffer = this.click
-      g.gain.value = 0.018 * velocity
+      g.gain.value = 0.006 * velocity
       src.connect(g).connect(this.masterGain)
       src.start()
     }
-    this.activeNotes.set(id, { voices, gainNode: noteGain, gain })
+    this.activeNotes.set(id, {
+      voices,
+      gainNode: noteGain,
+      gain,
+      velocity,
+      attackEnd: now + attack,
+      baseFrequency,
+      profile: this.profile,
+      transpose: this.transposeSemitones,
+      stops: JSON.stringify(this.activeStops),
+    })
     if (this.couplerEnabled && !isCouplerNote)
-      this.noteOn(baseFrequency * 2, noteId, velocity, true)
+      this.noteOn(baseFrequency * 2, noteId, velocity, true, connected)
   }
-  express(id, velocity) {
+  // Join small, connected steps without releasing the reed or replaying a
+  // mechanical transient. Larger leaps crossfade separate keys.
+  join(id, frequency, velocity) {
+    const voice = this.activeNotes.get(id)
+    if (
+      !voice ||
+      voice.profile !== this.profile ||
+      voice.transpose !== this.transposeSemitones ||
+      voice.stops !== JSON.stringify(this.activeStops) ||
+      this.couplerEnabled !== this.activeNotes.has(id + '_c')
+    )
+      return false
+    const ratio = frequency / voice.baseFrequency
+    if (Math.abs(12 * Math.log2(ratio)) > 2.01) return false
+    const t = this.ctx.currentTime
+    for (const key of [id, id + '_c']) {
+      const v = this.activeNotes.get(key)
+      if (!v) continue
+      for (const src of v.voices) {
+        const param = src.frequency || src.playbackRate
+        const target = src.reedRatio * frequency
+        param.setTargetAtTime(target, t, 0.002 + this.flow * 0.012)
+      }
+      v.baseFrequency *= ratio
+      if (v.gainNode.gain.cancelAndHoldAtTime && t > v.attackEnd)
+        v.gainNode.gain.cancelAndHoldAtTime(t)
+      v.velocity = -1
+    }
+    this.express(id, velocity)
+    return true
+  }
+  express(id, velocity, offset = 0) {
     for (const key of [id, id + '_c']) {
       const voice = this.activeNotes.get(key)
-      if (voice)
-        voice.gainNode.gain.setTargetAtTime(voice.gain * velocity, this.ctx.currentTime, 0.025)
+      if (!voice || Math.abs(velocity - voice.velocity) < 0.012) continue
+      const rising = velocity > voice.velocity
+      voice.velocity = velocity
+      const t = Math.max(this.ctx.currentTime + offset, voice.attackEnd)
+      voice.gainNode.gain.setTargetAtTime(
+        voice.gain * velocity,
+        t,
+        0.016 + this.flow * (rising ? 0.042 : 0.104),
+      )
     }
   }
 
@@ -390,9 +441,15 @@ export class HarmoniumSynth {
       const now = this.ctx.currentTime
       const releaseTime = customRelease !== null ? customRelease : 0.035
 
-      note.gainNode.gain.cancelScheduledValues(now)
-      note.gainNode.gain.setValueAtTime(note.gainNode.gain.value, now)
-      note.gainNode.gain.linearRampToValueAtTime(0, now + releaseTime)
+      const amp = note.gainNode.gain
+      const value = amp.value
+      if (amp.cancelAndHoldAtTime) amp.cancelAndHoldAtTime(now)
+      else {
+        amp.cancelScheduledValues(now)
+        amp.setValueAtTime(value, now)
+      }
+      amp.setTargetAtTime(0, now, releaseTime / 4.5)
+      amp.setValueAtTime(0, now + releaseTime)
 
       note.voices.forEach((voice) => {
         try {
@@ -446,7 +503,7 @@ export class HarmoniumSynth {
       const now = this.ctx.currentTime
       const droneGain = this.ctx.createGain()
       droneGain.gain.setValueAtTime(0, now)
-      droneGain.gain.linearRampToValueAtTime(0.24, now + 0.35)
+      droneGain.gain.linearRampToValueAtTime(droneKey === 'bhajan' ? 0.023 : 0.115, now + 0.32)
 
       const voices = []
       if (this.profile === 'acoustic' && this.sampleBuffer) {
@@ -473,7 +530,9 @@ export class HarmoniumSynth {
           const osc = this.ctx.createOscillator()
           osc.setPeriodicWave(this.waves[stopType])
           osc.frequency.value = stopType === 'female' ? frequency * 2.0 : frequency
-          osc.connect(droneGain)
+          const balance = this.ctx.createGain()
+          balance.gain.value = stopType === 'female' ? 0.22 : 1
+          osc.connect(balance).connect(droneGain)
           osc.start(now)
           voices.push(osc)
         })

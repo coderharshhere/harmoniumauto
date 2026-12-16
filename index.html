@@ -27,6 +27,7 @@
     <main class="wrap">
       <div class="row title">
         <h2 data-hi="वादन कक्ष">Performance</h2>
+        <button id="how" data-hi="कैसे बजाएँ">How to play</button>
         <div class="spacer"></div>
         <span class="status" id="status" role="status">Mic off</span>
       </div>
@@ -57,7 +58,7 @@
           </div>
           <label
             ><span><span data-hi="आवाज़">Volume</span> <output id="volVal"></output></span
-            ><input type="range" id="vol" value="74" aria-label="Volume"
+            ><input type="range" id="vol" value="60" aria-label="Volume"
           /></label>
           <button class="primary" id="mic" data-icon="mic">
             <span id="micText">Enable mic</span>
@@ -81,6 +82,14 @@
           >
             <small data-hi="अनुमानित विलंब">Est. latency</small><b id="delay">—</b> ms
           </div>
+        </section>
+        <section class="prompts">
+          <div id="inputLevel" hidden>
+            <span data-hi="माइक">Mic</span>
+            <div><i id="strength"></i></div>
+          </div>
+          <div id="cue"></div>
+          <button id="example" data-hi="धुन सुनें">Hear example</button>
         </section>
       </div>
       <section class="wood" aria-label="Harmonium">
@@ -175,7 +184,7 @@
           >
           <label
             ><span data-hi="विराम">Pause (ms)</span
-            ><input id="pause" type="number" min="220" max="3000" value="620"
+            ><input id="pause" type="number" min="220" max="3000" value="450"
           /></label>
           <label
             ><span data-hi="न्यूनतम स्वर">Min. notes for reply</span
@@ -200,8 +209,16 @@
             </select></label
           >
           <label
+            ><span data-hi="स्वर की नरमी">Note softness</span>
+            <input id="flow" type="range" value="75"
+          /></label>
+          <label class="check"
+            ><input type="checkbox" id="bhajanSa" checked />
+            <span data-hi="भजन में हल्का सा">Soft Sa in Bhajan</span></label
+          >
+          <label
             ><span data-hi="रीड अंतर">Reed spread (¢)</span
-            ><input id="spread" type="number" min="0" max="20" value="3"
+            ><input id="spread" type="number" min="0" max="20" value="1"
           /></label>
           <label
             ><span data-hi="श्रुति">A4 tuning (Hz)</span
@@ -354,7 +371,7 @@
           /></label>
           <label
             ><span data-hi="न्यूनतम विश्वास">Min. confidence (%)</span
-            ><input type="number" id="threshold" min="75" max="99" value="83"
+            ><input type="number" id="threshold" min="75" max="99" value="80"
           /></label>
           <button id="calibrate" data-hi="माइक जाँच">Calibrate mic & Sa</button>
           <label class="check"
@@ -363,7 +380,7 @@
             ></label
           >
           <label class="check"
-            ><input type="checkbox" id="noise" checked /><span data-hi="शोर कम करें"
+            ><input type="checkbox" id="noise" /><span data-hi="शोर कम करें"
               >Noise reduction</span
             ></label
           >
@@ -395,6 +412,14 @@
         >
       </footer>
     </main>
+    <dialog id="help" aria-labelledby="helpTitle">
+      <div class="row">
+        <h2 id="helpTitle" data-hi="कैसे बजाएँ">How to play</h2>
+        <div class="spacer"></div>
+        <button id="closeHelp" data-hi="बंद करें">Close</button>
+      </div>
+      <div id="topics"></div>
+    </dialog>
     <div id="notice" role="status" hidden></div>
     <script type="module" src="app.js"></script>
   </body>

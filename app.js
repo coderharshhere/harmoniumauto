@@ -2,7 +2,8 @@ import { HarmoniumSynth } from './audio/synth.js'
 import { Input } from './audio/input.js'
 import { Rhythm } from './audio/rhythm.js'
 import { Accompanist } from './ai/accompanist.js'
-import { pulse, tonic } from './ai/phrases.js'
+import { cue, openGuide } from './studio/help.js'
+import { pulse, tonic, answer } from './ai/phrases.js'
 import { KEY_MAP, fold, name, freq, midi, contour, RAAG_NOTES, pc } from './studio/music.js'
 import {
   setup,
@@ -44,7 +45,7 @@ let trans = 0,
   history = [],
   overrideUntil = 0,
   lastPaint = 0
-let stopRecording, recordTimer, recordStart
+let stopRecording, recordTimer, recordStart, reason
 const down = new Map(),
   sustained = new Set(),
   drones = ['Sa', 'Pa', 'Ma']
@@ -62,10 +63,15 @@ const player = new Accompanist({
     if (playing?.reply) cancel()
   },
   play(n, v) {
-    autoOff()
+    const connected = autoKey != null
+    if (connected) key(autoKey).classList.remove('ai')
     autoKey = fold(n)
     if (!down.size) reveal(autoKey)
-    sound(autoKey, 'live', v)
+    // Fold the visual key only. A melody crossing B2–C3 must not drop an octave.
+    if (!connected || !synth.join('live', pitch(n + 12 * num('oct')), v)) {
+      if (connected) release('live', 0.05 + 0.075 * synth.flow)
+      sound(n, 'live', v, connected)
+    }
     key(autoKey).classList.add('ai')
   },
   off: autoOff,
@@ -77,10 +83,16 @@ const player = new Accompanist({
       beat = p
       updateRhythm()
     } else beat = p
-    if (val('mode') === 'bhajan' && !synth.activeDrones.has('bhajan'))
-      synth.toggleDrone('bhajan', pitch(num('sa')))
+    if (
+      val('mode') === 'bhajan' &&
+      $('bhajanSa').checked &&
+      !profile.stage &&
+      !synth.activeDrones.has('bhajan')
+    )
+      synth.toggleDrone('bhajan', pitch(num('sa') + trans))
   },
   line(line, match, playback) {
+    if (synth.activeDrones.has('bhajan')) synth.toggleDrone('bhajan')
     if ($('autoSa').checked && line.sa != null) {
       changeSa(line.sa)
       $('autoSa').checked = false
@@ -90,6 +102,17 @@ const player = new Accompanist({
       for (const x of line.notes) profile.add(x, false)
       return
     }
+    reason = match?.reject
+      ? tr(
+          'Reply muted by your profile. Pause local learning to hear it.',
+          'प्रोफ़ाइल में जवाब बंद है। सुनने के लिए सीखना रोकें।',
+        )
+      : !playback && ['ramayan', 'bhajan'].includes(line.mode) && line.notes.length < num('minimum')
+        ? tr(
+            'Line too short. Sing ' + num('minimum') + ' notes before pausing.',
+            'विराम से पहले ' + num('minimum') + ' स्वर गाएँ।',
+          )
+        : null
     remember({ ...line, known: !!match, playback })
     const corrections = line.notes.some((x) => x.override != null)
     if (corrections) {
@@ -101,7 +124,7 @@ const player = new Accompanist({
     if (!profile.stage) replay(notes, times, true)
   },
 })
-const gate = () => Math.max(noiseFloor, 0.019 - 0.00017 * num('sens'))
+const gate = () => Math.max(noiseFloor, 0.024 * 10 ** (-num('sens') / 67))
 const now = () => ctx?.currentTime || 0
 const pitch = (n) => freq(n, num('tune'))
 function audio() {
@@ -128,8 +151,8 @@ function reveal(n) {
     b = scroll.getBoundingClientRect()
   if (r.left < b.left || r.right > b.right) scroll.scrollLeft += r.left - b.left - b.width / 2
 }
-function sound(n, id, v) {
-  synth.noteOn(pitch(n + 12 * num('oct')), id, v)
+function sound(n, id, v, connected = false) {
+  synth.noteOn(pitch(n + 12 * num('oct')), id, v, false, connected)
   $('folds').parentElement.classList.add('playing')
 }
 function release(id, seconds = 0.05) {
@@ -139,7 +162,7 @@ function release(id, seconds = 0.05) {
 function autoOff() {
   if (autoKey != null) key(autoKey).classList.remove('ai')
   autoKey = null
-  release('live', 0.042)
+  release('live', 0.065 + (val('mode') === 'live' ? 0.072 : 0.175) * (synth?.flow || 0))
 }
 function cancel() {
   if (!playing) return
@@ -155,16 +178,31 @@ function replay(notes, times = 1, reply = false) {
   if (!notes.length) return
   audio()
   cancel()
-  player.release()
+  if (reply) player.release()
+  else player.stop()
   const events = []
   const start = notes[0].t
   const duration = Math.max(...notes.map((x) => x.t + x.d)) - start + 0.24
-  for (let r = 0; r < times; r++)
+  // Keep a single reed sounding across short neighboring steps. Chords
+  // and rests still receive independent note-on and note-off events.
+  for (let r = 0; r < times; r++) {
+    let previousId
     notes.forEach((x, i) => {
       const t = x.t - start + r * duration,
         id = 'play-' + r + '-' + i
-      events.push({ t, x, id }, { t: t + x.d, id, x, off: true })
+      const next = notes[i + 1],
+        previous = notes[i - 1]
+      const connected = previous && Math.abs(x.t - previous.t - previous.d) < 0.08
+      const gap = next ? next.t - x.t - x.d : Infinity
+      const tail = gap < 0.085 ? 0.05 + 0.095 * synth.flow : 0.085 + 0.22 * synth.flow
+      const joinNext =
+        next && gap >= -0.003 && gap < 0.07 && Math.abs(next.n - x.n) <= 2 && next.n !== x.n
+      const voiceId = previousId || id
+      events.push({ t, x, id: voiceId, connected, join: !!previousId })
+      if (!joinNext) events.push({ t: t + x.d, id: voiceId, x, off: true, tail })
+      previousId = joinNext ? voiceId : null
     })
+  }
   events.sort((a, b) => a.t - b.t)
   const run = (playing = { reply, keys: new Map() })
   const origin = now()
@@ -172,14 +210,32 @@ function replay(notes, times = 1, reply = false) {
     if (playing !== run) return
     const elapsed = now() - origin
     while (events.length && events[0].t <= elapsed + 0.003) {
-      const { x, id, off } = events.shift(),
+      const { x, id, off, tail, connected, join } = events.shift(),
         n = fold(x.n)
       if (off) {
-        release(id)
+        release(id, tail)
         run.keys.delete(id)
         key(n).classList.remove('ai')
       } else if (!reply || !down.size) {
-        sound(n, id, x.v * (reply ? 0.72 : 1))
+        const scale = reply ? 0.76 : 1
+        const curve = Array.isArray(x.dynamics)
+          ? x.dynamics
+              .slice(0, 24)
+              .filter(
+                (p) =>
+                  Array.isArray(p) &&
+                  p.length === 2 &&
+                  p.every((y) => Number.isFinite(y) && y >= 0 && y <= 1),
+              )
+          : []
+        const velocity = (curve[0]?.[1] ?? x.v) * scale
+        if (join && run.keys.has(id)) key(run.keys.get(id)).classList.remove('ai')
+        if (!join || !synth.join(id, pitch(x.n + 12 * num('oct')), velocity)) {
+          if (join) release(id, 0.08)
+          sound(x.n, id, velocity, connected)
+        }
+        for (const [fraction, v] of curve) synth.express(id, v * scale, x.d * fraction)
+        reveal(n)
         run.keys.set(id, n)
         key(n).classList.add('ai')
       }
@@ -212,7 +268,25 @@ function config() {
     ),
   }
 }
+function updateCue(frame, c) {
+  cue({
+    player,
+    input,
+    playing,
+    frame,
+    gate: c?.gate,
+    calibration,
+    override: c?.override,
+    reason,
+    teaching: profile.stage,
+    practicing: practice.active,
+  })
+  $('example').hidden = !!input || !!profile.stage
+  if (!input)
+    $('example').textContent = playing ? tr('Stop playback', 'रोकें') : tr('Hear example', 'धुन सुनें')
+}
 function status() {
+  updateCue()
   const live = !!input?.source
   $('status').classList.toggle('live', live)
   $('status').textContent = playing
@@ -240,11 +314,19 @@ function frame(f) {
     if (playing?.reply) cancel()
     return
   }
-  if (calibration) return calibrate(f)
+  if (calibration) {
+    calibrate(f)
+    return
+  }
+  if (playing && !playing.reply) {
+    // Never label the app's own manual playback as a singer example.
+    return
+  }
   const c = config()
   if (!c.override && player.next?.next === 'end' && player.next.confidence >= 0.8)
     c.pause = Math.max(0.28, c.pause * 0.88)
   const x = player.frame(f, c, profile.model)
+  if (x) reason = null
   if (x && x.confidence > 0.92 && $('autoSa').checked && player.memory.recent.length >= 8) {
     const root = tonic(player.memory.recent)
     if (root != null) {
@@ -259,14 +341,15 @@ function frame(f) {
   }
   if (f.time - lastPaint < 0.055) return
   lastPaint = f.time
+  updateCue(f, c)
   const m = player.memory
-  const detected = f.hz ? midi(f.hz, c.tuning) : null,
+  const detected = !f.echo && f.hz ? midi(f.hz, c.tuning) : null,
     n = x?.n ?? (detected ? Math.round(detected) : null)
   $('note').textContent = n == null ? '—' : name(n)
   $('swara').textContent = n == null ? '' : swara(n)
-  $('pitch').textContent = f.hz ? f.hz.toFixed(1) : '—'
-  $('confidence').textContent = Math.round(f.confidence * 100) + '%'
-  $('meter').value = f.confidence
+  $('pitch').textContent = detected ? f.hz.toFixed(1) : '—'
+  $('confidence').textContent = f.echo ? '—' : Math.round(f.confidence * 100) + '%'
+  $('meter').value = f.echo ? 0 : f.confidence
   $('tempo').textContent = beat?.bpm ?? '—'
   const buffers = (ctx.baseLatency || 0) + (ctx.outputLatency || 0) + (input.settings.latency || 0)
   $('delay').textContent = Math.round(f.window + (f.queue || 0) + 1000 * buffers)
@@ -278,7 +361,10 @@ function frame(f) {
     'Queue ' + (f.queue == null ? 'unavailable' : f.queue.toFixed(1) + ' ms'),
     'Reported buffers ' + Math.round(buffers * 1000) + ' ms',
     'AEC ' + (input.settings.echoCancellation ?? 'unknown'),
-  ].join(' · ')
+    f.echo ? tr('Speaker echo filtered', 'गूँज हटाई गई') : '',
+  ]
+    .filter(Boolean)
+    .join(' · ')
   const next = player.next
   const allowed = RAAG_NOTES[val('raag')]
   const compatible = !allowed || next?.next === 'end' || allowed.includes(pc(next?.next - c.sa))
@@ -324,6 +410,7 @@ async function start(attempt = 0) {
   status()
   try {
     await source.start({
+      reference: synth.limiter,
       device: val('device'),
       phones: $('phones').checked,
       noise: $('noise').checked,
@@ -342,6 +429,7 @@ async function start(attempt = 0) {
   }
 }
 function stop() {
+  reason = null
   clearTimeout(retry)
   if (stopRecording && $('voice').checked) finishRecording()
   input?.stop()
@@ -367,7 +455,7 @@ function calibrate(f) {
     if (t > 2 && f.confidence > 0.9) s.notes.push(midi(f.hz, num('tune')))
   } else {
     noiseFloor = Math.min(
-      0.09,
+      0.018,
       2.5 * (s.noise.sort((a, b) => a - b)[Math.floor(0.9 * s.noise.length)] || 0),
     )
     input.configure(gate(), $('eco').checked)
@@ -434,6 +522,7 @@ function sync() {
         notice('Sample unavailable · using modeled reeds')
       }
     })
+  synth.flow = num('flow') / 100
   synth.profile = val('tone')
   synth.spread = num('spread')
   synth.setVolume(num('vol') / 100)
@@ -445,7 +534,10 @@ function sync() {
   synth.setTanpuraVolume(num('tanVol') / 100)
 }
 function changeMode() {
+  reason = null
   const mode = val('mode')
+  beat = null
+  updateRhythm()
   player.stop()
   practice.stop()
   profile.cancel()
@@ -502,7 +594,7 @@ function manualOff(id) {
   x.d = Math.max(0.035, now() - x.t)
   down.delete(id)
   if (pressed('sustain')) sustained.add(id)
-  else release(id, 0.085)
+  else release(id, 0.055 + 0.14 * synth.flow)
   if (!Array.from(down.values()).some((y) => y.n === x.n)) key(x.n).classList.remove('on')
   overrideUntil = now() + 0.095
   if (!profile.stage) {
@@ -734,6 +826,7 @@ $('keyboard').onclick = (e) => {
   }
 }
 window.addEventListener('keydown', (e) => {
+  if ($('help').open) return
   if (e.repeat || e.ctrlKey || e.altKey || e.metaKey) return
   if (e.key === 'Escape') return panic()
   if (e.target.matches('input,select,textarea,audio')) return
@@ -754,7 +847,41 @@ window.addEventListener('blur', () => {
   lift()
 })
 window.addEventListener('pagehide', panic)
-$('mic').onclick = () => (val('mode') === 'manual' ? panic() : input ? stop() : start())
+$('mic').onclick = () => {
+  if (val('mode') === 'manual') return panic()
+  if (input) return stop()
+  cancel()
+  start()
+}
+$('how').onclick = openGuide
+$('closeHelp').onclick = () => $('help').close()
+$('example').onclick = () => {
+  if (playing) return cancel()
+  if (input) return
+  const c = config(),
+    root = c.sa
+  const notes = [0, 2, 4, 7, 5, 4, 2, 0].map((n, i) => ({
+    n: n + root,
+    t: 0.32 * i,
+    d: i === 7 ? 0.58 : 0.307,
+    v: [0.54, 0.62, 0.72, 0.81, 0.71, 0.66, 0.55, 0.48][i],
+    dynamics: [
+      [0, 0.45],
+      [0.35, 0.76],
+      [0.88, 0.36],
+    ],
+  }))
+  if (['ramayan', 'bhajan'].includes(c.mode)) {
+    const offset = notes.at(-1).t + notes.at(-1).d + c.pause
+    const reply = answer({ notes }, c, null)
+    const stride = reply.at(-1).t + reply.at(-1).d + 0.24
+    for (let i = 0; i < c.repeats; i++)
+      notes.push(...reply.map((x) => ({ ...x, t: x.t + offset + i * stride })))
+    notice(tr('Example · Listen for the pause and reply.', 'उदाहरण · विराम के बाद संगत सुनें।'))
+  }
+  replay(notes)
+}
+
 $('mode').onchange = changeMode
 $('sa').onchange = () => {
   $('autoSa').checked = false
@@ -793,6 +920,7 @@ for (const id of [
     audio()
     if (id === 'sustain' && pressed(id)) return lift()
     toggle(id)
+    updateCue()
     if (drones.includes(id)) tuneDrones()
     else if (id === 'tan') tanpura()
     else if (tracks.includes(id) || id === 'run') updateRhythm()
@@ -813,10 +941,15 @@ for (const id of ['device', 'phones', 'noise'])
       start()
     }
   }
+$('bhajanSa').onchange = () => {
+  if (synth?.activeDrones.has('bhajan')) synth.toggleDrone('bhajan')
+}
 $('calibrate').onclick = () => {
   if (!input?.source) return notice('Enable the microphone first')
+  if (synth.activeDrones.has('bhajan')) synth.toggleDrone('bhajan')
   player.stop()
   calibration = { start: now(), noise: [], notes: [] }
+  updateCue()
   notice(tr('Stay quiet for 1.5 seconds', 'डेढ़ सेकंड शांत रहें'), 1500)
 }
 $('rhythm').oninput = updateRhythm
@@ -845,7 +978,11 @@ document.addEventListener('input', (e) => {
 document.addEventListener('change', (e) => {
   if (e.target.matches('input[type=number]')) e.target.value = num(e.target.id)
   if (e.target.matches('#tone,#tune')) tuneDrones()
-  if (e.target.closest('#sound,.extras,.controls')) profile.savePrefs()
+  if (e.target.closest('#sound,.extras,.controls')) {
+    reason = null
+    updateCue()
+    profile.savePrefs()
+  }
 })
 // A profile boundary must not collect notes from before consent.
 function resetPhrase() {
@@ -854,6 +991,8 @@ function resetPhrase() {
   updateRhythm()
   renderHistory()
 }
+for (const id of ['teach', 'abort', 'begin', 'lesson'])
+  $(id).addEventListener(id === 'lesson' ? 'change' : 'click', () => updateCue())
 $('learn').addEventListener('click', resetPhrase)
 $('singer').addEventListener('input', resetPhrase)
 $('delete').addEventListener('click', resetPhrase)

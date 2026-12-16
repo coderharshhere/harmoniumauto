@@ -54,6 +54,7 @@ export class Phrases {
     const x = this.current
     if (!x) return
     x.d = Math.max(0.025, Math.min(at, this.last + 0.012) - x.t)
+    for (const p of x.dynamics) p[0] = Math.min(1, Math.round((1000 * p[0]) / x.d) / 1000)
     this.current = null
     this.notes.push(x)
     this.recent.push(x)
@@ -81,6 +82,7 @@ export class Phrases {
           cents: 0,
           confidence: 0,
           count: 0,
+          dynamics: [],
         }
         out.onset = true
       }
@@ -90,13 +92,24 @@ export class Phrases {
       x.cents += ((sample.pitch - x.n) * 100 - x.cents) / k
       x.confidence += (sample.confidence - x.confidence) / k
       x.v += (sample.v - x.v) / k
+      // Bounded expression samples, normalized to note length on release.
+      const lastPoint = x.dynamics.at(-1)
+      if (!lastPoint || time - x.t - lastPoint[0] >= 0.055) {
+        if (x.dynamics.length >= 24) x.dynamics.splice(1, 1)
+        x.dynamics.push([time - x.t, Math.round(sample.v * 100) / 100])
+      }
       this.curve.push(sample.pitch)
       if (this.curve.length > 65) this.curve.shift()
       if (k % 6 === 1) this.style = ornament(this.notes, this.curve)
       if (this.style) x.style = this.style
     } else if (gap > 0.085) this.finish(time)
     const beat = this.beat
-    const pause = Math.max(config.pause, beat ? 24 / beat.bpm : 0, config.breath || 0)
+    const pause = Math.max(
+      config.pause,
+      Math.min(config.pause + 0.08, beat ? 18 / beat.bpm : 0),
+      Math.min(config.pause + 0.12, config.breath || 0),
+    )
+    this.pause = pause
     if ((!sample && gap >= pause && this.notes.length) || this.notes.length >= 96) {
       const phrase = this.notes
       out.line = {

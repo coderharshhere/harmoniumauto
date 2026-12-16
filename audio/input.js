@@ -5,10 +5,10 @@ export class Input {
   }
   configure(gate, eco) {
     this.eco = eco
-    if (this.pitch) this.pitch.gate = gate
-    this.node?.port.postMessage({ gate, eco })
+    if (this.pitch) this.pitch.gate = gate * 0.68
+    this.node?.port.postMessage({ gate: gate * 0.68, eco })
   }
-  async start({ device, phones, noise, gate, eco }) {
+  async start({ device, phones, noise, gate, eco, reference }) {
     const { ctx } = this
     if (!navigator.mediaDevices) throw Error('Microphone requires HTTPS or localhost')
     this.stream = await navigator.mediaDevices.getUserMedia({
@@ -29,13 +29,30 @@ export class Input {
     const hp = ctx.createBiquadFilter()
     hp.type = 'highpass'
     hp.frequency.value = 57
+    const low = ctx.createBiquadFilter()
+    low.type = 'lowpass'
+    low.frequency.value = 3000
     this.analyser = ctx.createAnalyser()
     this.analyser.fftSize = 2 ** Math.ceil(Math.log2(ctx.sampleRate * 0.035))
-    this.source.connect(hp).connect(this.analyser)
+    this.source.connect(hp).connect(low).connect(this.analyser)
     try {
       await (ctx.listenerModule ??= ctx.audioWorklet.addModule('audio/listener.js'))
       if (this.closed) return
-      this.node = new AudioWorkletNode(ctx, 'listener')
+      this.node = new AudioWorkletNode(ctx, 'listener', {
+        numberOfInputs: 2,
+        channelCount: 1,
+        channelCountMode: 'explicit',
+      })
+      if (reference && !phones) {
+        this.reference = reference
+        this.refFilter = ctx.createBiquadFilter()
+        this.refFilter.type = 'highpass'
+        this.refFilter.frequency.value = 57
+        const refLow = ctx.createBiquadFilter()
+        refLow.type = 'lowpass'
+        refLow.frequency.value = 3000
+        reference.connect(this.refFilter).connect(refLow).connect(this.node, 0, 1)
+      }
       this.node.port.onmessage = ({ data }) => {
         if (!this.closed)
           this.onFrame({ ...data, queue: Math.max(0, 1000 * (ctx.currentTime - data.time)) })
@@ -64,6 +81,7 @@ export class Input {
       t.onended = null
       t.stop()
     })
+    if (this.reference) this.reference.disconnect(this.refFilter)
     this.source?.disconnect()
     this.analyser?.disconnect()
     this.node?.disconnect()
