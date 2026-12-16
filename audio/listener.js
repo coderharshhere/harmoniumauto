@@ -1,8 +1,10 @@
 import { Pitch } from '../ai/pitch.js'
+import { EchoGuard } from './echo.js'
 class Listener extends AudioWorkletProcessor {
   constructor() {
     super()
     this.pitch = new Pitch(sampleRate)
+    this.guard = new EchoGuard(sampleRate)
     this.next = 0
     this.hop = 0.005
     this.port.onmessage = ({ data }) => {
@@ -14,9 +16,13 @@ class Listener extends AudioWorkletProcessor {
     const channel = inputs[0][0]
     if (channel) {
       this.pitch.feed(channel)
+      this.guard.feed(channel, inputs[1]?.[0])
       if (currentTime >= this.next) {
+        const frame = this.pitch.read()
+        const echo = !!frame.hz && this.guard.matches()
         this.port.postMessage({
-          ...this.pitch.read(),
+          ...frame,
+          echo,
           time: currentTime + channel.length / sampleRate,
         })
         this.next = currentTime + this.hop
