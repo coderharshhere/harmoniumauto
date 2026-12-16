@@ -124,7 +124,18 @@ export function setup() {
   panel('phrases')
   labels()
   const scroll = $('keyScroll')
-  scroll.scrollLeft = (scroll.scrollWidth - scroll.clientWidth) / 2
+  function pan() {
+    const length = scroll.scrollWidth - scroll.clientWidth
+    $('scrollKeys').hidden = length <= 0
+    scroll.scrollLeft = (length * num('scrollKeys')) / 100
+  }
+  $('scrollKeys').oninput = pan
+  scroll.onscroll = () => {
+    const length = scroll.scrollWidth - scroll.clientWidth
+    if (length > 0) $('scrollKeys').value = (100 * scroll.scrollLeft) / length
+  }
+  window.addEventListener('resize', pan)
+  pan()
 }
 export function panel(id, scroll = false) {
   for (const node of document.querySelectorAll('.panel')) node.hidden = node.id !== id

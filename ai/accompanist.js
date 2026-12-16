@@ -1,5 +1,5 @@
 import { Tracker } from '../dsp/smoother.js'
-import { Phrases, answer, pulse } from './phrases.js'
+import { Phrases, answer } from './phrases.js'
 import { predict, recall } from './model.js'
 export class Accompanist {
   constructor(io) {
@@ -25,13 +25,13 @@ export class Accompanist {
     const strong = sample && sample.confidence > 0.9
     const result = m.step(sample, frame.time, { ...c, breath: (model?.stats.breath || 0) * 1.45 })
     if (result.onset) {
-      const beat = pulse(m.times)
+      const beat = m.beat
       io.onset(sample, beat)
       const seq = m.notes.map((x) => x.n).concat(sample.n)
       this.next = model && predict(model, seq)
     }
     if (sample && !c.override && c.mode !== 'learn') {
-      const beat = pulse(m.times)
+      const beat = m.beat
       const onBeat =
         beat &&
         Math.abs(

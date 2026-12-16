@@ -40,6 +40,7 @@ export class Phrases {
     this.reset()
     this.recent = []
     this.times = []
+    this.beat = null
     this.breaths = []
   }
   reset() {
@@ -71,6 +72,7 @@ export class Phrases {
         this.finish(time)
         this.times.push(time)
         if (this.times.length > 12) this.times.shift()
+        this.beat = pulse(this.times)
         this.current = {
           n: sample.n,
           t: time,
@@ -93,7 +95,7 @@ export class Phrases {
       if (k % 6 === 1) this.style = ornament(this.notes, this.curve)
       if (this.style) x.style = this.style
     } else if (gap > 0.085) this.finish(time)
-    const beat = pulse(this.times)
+    const beat = this.beat
     const pause = Math.max(config.pause, beat ? 24 / beat.bpm : 0, config.breath || 0)
     if ((!sample && gap >= pause && this.notes.length) || this.notes.length >= 96) {
       const phrase = this.notes

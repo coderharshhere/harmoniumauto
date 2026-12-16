@@ -921,15 +921,6 @@ td {
   #keyScroll {
     scrollbar-width: thin;
   }
-  #keyScroll:before {
-    content: '↔';
-    display: block;
-    text-align: center;
-    color: #eec084;
-    line-height: 16px;
-    background: #401c11;
-    touch-action: pan-x;
-  }
 }
 @media (prefers-reduced-motion: reduce) {
   .playing .folds {
@@ -984,5 +975,23 @@ nav button {
   }
   .panel button {
     padding: 0 6px;
+  }
+}
+
+#scrollKeys {
+  display: none;
+}
+@media (max-width: 890px) {
+  #scrollKeys {
+    display: block;
+    width: 70%;
+    margin: 0 auto;
+    height: 26px;
+  }
+  .rail {
+    display: none;
+  }
+  #keyScroll {
+    scrollbar-width: none;
   }
 }

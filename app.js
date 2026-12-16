@@ -64,6 +64,7 @@ const player = new Accompanist({
   play(n, v) {
     autoOff()
     autoKey = fold(n)
+    if (!down.size) reveal(autoKey)
     sound(autoKey, 'live', v)
     key(autoKey).classList.add('ai')
   },
@@ -118,6 +119,14 @@ function audio() {
     sync()
   }
   if (ctx.state === 'suspended') ctx.resume().catch((e) => notice(e.message))
+}
+function reveal(n) {
+  const el = key(n),
+    scroll = $('keyScroll')
+  if (scroll.scrollWidth <= scroll.clientWidth) return
+  const r = el.getBoundingClientRect(),
+    b = scroll.getBoundingClientRect()
+  if (r.left < b.left || r.right > b.right) scroll.scrollLeft += r.left - b.left - b.width / 2
 }
 function sound(n, id, v) {
   synth.noteOn(pitch(n + 12 * num('oct')), id, v)
@@ -831,15 +840,25 @@ $('recallPreset').onclick = () => {
 }
 document.addEventListener('input', (e) => {
   if (e.target.id === 'sens') noiseFloor = 0
-  if (e.target.matches('input,select')) sync()
+  if (e.target.matches('input,select') && e.target.id !== 'scrollKeys') sync()
 })
 document.addEventListener('change', (e) => {
   if (e.target.matches('input[type=number]')) e.target.value = num(e.target.id)
   if (e.target.matches('#tone,#tune')) tuneDrones()
   if (e.target.closest('#sound,.extras,.controls')) profile.savePrefs()
 })
-$('learn').addEventListener('click', renderHistory)
-$('singer').addEventListener('input', renderHistory)
+// A profile boundary must not collect notes from before consent.
+function resetPhrase() {
+  player.stop()
+  beat = null
+  updateRhythm()
+  renderHistory()
+}
+$('learn').addEventListener('click', resetPhrase)
+$('singer').addEventListener('input', resetPhrase)
+$('delete').addEventListener('click', resetPhrase)
+$('reset').addEventListener('click', resetPhrase)
+
 $('save').onclick = () => {
   flushManual()
   download(

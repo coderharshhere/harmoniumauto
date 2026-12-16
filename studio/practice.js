@@ -41,7 +41,15 @@ export class Practice {
   show(feedback = '') {
     document.querySelectorAll('.target').forEach((k) => k.classList.remove('target'))
     const notes = this.notes()
-    if (this.active) key(notes[this.i]).classList.add('target')
+    if (this.active) {
+      const target = key(notes[this.i])
+      target.classList.add('target')
+      const scroll = $('keyScroll')
+      const box = target.getBoundingClientRect(),
+        view = scroll.getBoundingClientRect()
+      if (box.left < view.left || box.right > view.right)
+        scroll.scrollLeft += box.left - view.left - view.width / 2
+    }
     $('score').textContent =
       feedback +
       '  ' +
