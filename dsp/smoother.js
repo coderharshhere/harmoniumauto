@@ -1,51 +1,21 @@
-// ============================================================
-// AI HARMONIUM PRO — DSP / Pitch Smoother Module
-// ============================================================
-
-class PitchSmoother {
-    constructor(framesToStabilize = 2) {
-        this.framesToStabilize = framesToStabilize;
-        this.history = [];
-        this.currentStableFrequency = null;
-        this.cooldownCounter = 0;
-        this.maxCooldown = 4; // Responsive cooldown (smooths brief micro-dropouts without note sticking)
-    }
-
-    // Process a raw frequency and return a smoothed frequency, or null
-    process(frequency) {
-        if (frequency === null || frequency <= 0) {
-            this.cooldownCounter++;
-            if (this.cooldownCounter > this.maxCooldown) {
-                this.currentStableFrequency = null;
-                this.history = [];
-            }
-            return this.currentStableFrequency;
-        }
-
-        this.cooldownCounter = 0;
-
-        // Add to history
-        this.history.push(frequency);
-        if (this.history.length > this.framesToStabilize) {
-            this.history.shift();
-        }
-
-        // If we don't have enough history, return the raw frequency
-        if (this.history.length < this.framesToStabilize) {
-            return frequency;
-        }
-
-        // Median smoothing (good for ignoring sudden vibrato spikes/errors)
-        const sorted = [...this.history].sort((a, b) => a - b);
-        const median = sorted[Math.floor(sorted.length / 2)];
-
-        this.currentStableFrequency = median;
-        return median;
-    }
-
-    reset() {
-        this.history = [];
-        this.currentStableFrequency = null;
-        this.cooldownCounter = 0;
-    }
+import {midi} from '../studio/music.js'
+// Hysteresis around the current semitone, with extra evidence for octave jumps.
+export class Tracker {
+ constructor(){this.reset()}
+ reset(){this.note=this.pending=null;this.last=-Infinity}
+ track(frame,config){
+   const {hz,rms,confidence,time}=frame
+   if(!hz||confidence<config.threshold||rms<config.gate){
+     this.pending=null
+     return null
+   }
+   const pitch=midi(hz,config.tuning)
+   const prior=time-this.last<.065?this.note:null
+   const n=prior!=null&&Math.abs(pitch-prior)<(config.correct?.68:.53)?prior:Math.round(pitch)
+   if(this.pending!==n){this.pending=n;this.since=time}
+   const wait=prior===null?.005:Math.abs(n-prior)===12?.023:[.005,.012,.022,.017,.014][config.level]
+   if(n!==prior&&time-this.since<wait)return null
+   this.note=n;this.last=time
+   return {n,pitch,confidence,v:Math.min(1,.24+Math.sqrt(rms)*1.65),time}
+ }
 }
