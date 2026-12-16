@@ -1,147 +1,69 @@
-// ============================================================
-// AI HARMONIUM PRO — Precision YIN Pitch Detection Engine
-// ============================================================
-
-class AIPitchDetector {
-    constructor(audioContext, mediaStreamOrAnalyser, onModelLoaded, onPitchDetected) {
-        this.ctx = audioContext;
-        this.onModelLoaded = onModelLoaded;
-        this.onPitchDetected = onPitchDetected;
-        this.isRunning = false;
-        this.sensitivityThreshold = 0.15; // YIN threshold
-        this.rmsThreshold = 0.005; // Dynamic RMS silence threshold
-
-        if (mediaStreamOrAnalyser && mediaStreamOrAnalyser.getFloatTimeDomainData) {
-            // Already an AnalyserNode
-            this.analyser = mediaStreamOrAnalyser;
-        } else if (mediaStreamOrAnalyser) {
-            this.stream = mediaStreamOrAnalyser;
-            this.analyser = this.ctx.createAnalyser();
-            this.analyser.fftSize = 2048;
-            const source = this.ctx.createMediaStreamSource(this.stream);
-            source.connect(this.analyser);
-        }
-
-        setTimeout(() => {
-            if (this.onModelLoaded) this.onModelLoaded();
-            this.isRunning = true;
-            this.getPitch();
-        }, 50);
+// Streaming CMNDF (YIN). Work backwards so a short period never needs
+// the whole low-register window. One detector and scratch space per stream.
+export class Pitch {
+  constructor(rate) {
+    this.factor = Math.max(1, Math.round(rate / 16000))
+    this.rate = rate / this.factor
+    this.max = Math.ceil(this.rate / 63)
+    this.min = Math.floor(this.rate / 1220)
+    this.x = new Float32Array(4 * this.max)
+    this.d = new Float32Array(this.max + 2)
+    this.count = this.cursor = this.sum = this.phase = 0
+    this.gate = 0.006
+  }
+  feed(samples) {
+    for (let i = 0; i < samples.length; i++) {
+      this.sum += samples[i]
+      if (++this.phase === this.factor) {
+        this.x[this.cursor] = this.x[this.cursor + 2 * this.max] = this.sum / this.factor
+        this.cursor = (this.cursor + 1) % (2 * this.max)
+        this.sum = this.phase = 0
+        this.count++
+      }
     }
-
-    setSensitivity(val) {
-        // Sensitivity maps threshold: higher sensitivity = lower threshold (easier detection)
-        this.sensitivityThreshold = 0.28 - (val * 0.20);
-        // RMS gate: from 0.015 at min sensitivity down to 0.002 at max sensitivity
-        this.rmsThreshold = 0.015 - (val * 0.013);
+  }
+  read(method = 'yin') {
+    const { x, d, max, min, rate } = this
+    const end = this.cursor + 2 * max
+    const size = Math.round(rate * 0.009)
+    let power = 0,
+      mean = 0
+    for (let i = end - size; i < end; i++) {
+      mean += x[i]
+      power += x[i] * x[i]
     }
-
-    getPitch() {
-        if (!this.isRunning) return;
-
-        const buffer = new Float32Array(this.analyser.fftSize);
-        this.analyser.getFloatTimeDomainData(buffer);
-
-        const frequency = this._detectPitchYIN(buffer, this.ctx.sampleRate);
-
-        if (frequency && frequency > 0) {
-            if (this.onPitchDetected) this.onPitchDetected(frequency);
-        } else {
-            if (this.onPitchDetected) this.onPitchDetected(null);
-        }
-
-        if (this.isRunning) {
-            requestAnimationFrame(() => this.getPitch());
-        }
+    const rms = Math.sqrt(Math.max(0, power / size - (mean / size) ** 2))
+    const empty = { hz: 0, confidence: 0, rms, window: (1000 * size) / rate }
+    if (rms < this.gate || this.count < size + min + 1) return empty
+    let running = 0,
+      best = 0
+    d[0] = 1
+    const limit = Math.min(this.count - size, max)
+    for (let tau = 1; tau <= limit; tau++) {
+      let delta = 0,
+        energy = 0
+      for (let i = end - size; i < end; i++) {
+        const a = x[i],
+          b = x[i - tau]
+        delta += (a - b) * (a - b)
+        if (method === 'ac') energy += a * a + b * b
+      }
+      running += delta
+      d[tau] = method === 'ac' ? delta / (energy || 1) : (delta * tau) / (running || 1)
+      const k = tau - 1
+      if (k < min || d[k] > d[tau] || d[k] >= d[k - 1]) continue
+      if (!best || d[k] < d[best] * (d[best] < 0.235 ? 0.63 : 1)) best = k
+      if (d[best] < 0.145) break
+      // Check for a weak fundamental before committing to its overtone.
+      if (best && tau > best * 2 + 2 && d[best] < 0.17) break
     }
-
-    // ----------------------------------------------------
-    // Gold Standard YIN Pitch Detection Algorithm
-    // Prevents octave drops (e.g. 200-300Hz collapse) and tracks true vocal pitch
-    // ----------------------------------------------------
-    _detectPitchYIN(buffer, sampleRate) {
-        const SIZE = buffer.length;
-        const halfSize = Math.floor(SIZE / 2);
-
-        // Check overall RMS energy (dynamic volume threshold)
-        let sumSquare = 0;
-        for (let i = 0; i < SIZE; i++) {
-            sumSquare += buffer[i] * buffer[i];
-        }
-        const rms = Math.sqrt(sumSquare / SIZE);
-        if (rms < this.rmsThreshold) return -1; // Silence threshold
-
-        const yinBuffer = new Float32Array(halfSize);
-
-        // 1. Difference function
-        for (let tau = 0; tau < halfSize; tau++) {
-            let diff = 0;
-            for (let i = 0; i < halfSize; i++) {
-                const delta = buffer[i] - buffer[i + tau];
-                diff += delta * delta;
-            }
-            yinBuffer[tau] = diff;
-        }
-
-        // 2. Cumulative mean normalized difference function
-        yinBuffer[0] = 1;
-        let runningSum = 0;
-        for (let tau = 1; tau < halfSize; tau++) {
-            runningSum += yinBuffer[tau];
-            yinBuffer[tau] = (yinBuffer[tau] * tau) / runningSum;
-        }
-
-        // 3. Absolute thresholding for fundamental period tau
-        let tauEstimate = -1;
-        const threshold = this.sensitivityThreshold;
-
-        for (let tau = 2; tau < halfSize; tau++) {
-            if (yinBuffer[tau] < threshold) {
-                while (tau + 1 < halfSize && yinBuffer[tau + 1] < yinBuffer[tau]) {
-                    tau++;
-                }
-                tauEstimate = tau;
-                break;
-            }
-        }
-
-        if (tauEstimate === -1) {
-            // Find global minimum if threshold wasn't reached
-            let minVal = 1.0;
-            for (let tau = 2; tau < halfSize; tau++) {
-                if (yinBuffer[tau] < minVal) {
-                    minVal = yinBuffer[tau];
-                    tauEstimate = tau;
-                }
-            }
-            if (minVal > 0.40) return -1; // Unpitched / Noise
-        }
-
-        // 4. Parabolic Interpolation for accurate sub-Hz pitch estimation
-        let x0 = tauEstimate > 0 ? tauEstimate - 1 : tauEstimate;
-        let x2 = tauEstimate < halfSize - 1 ? tauEstimate + 1 : tauEstimate;
-
-        let betterTau;
-        if (x0 === tauEstimate) {
-            betterTau = yinBuffer[tauEstimate] < yinBuffer[x2] ? tauEstimate : x2;
-        } else if (x2 === tauEstimate) {
-            betterTau = yinBuffer[tauEstimate] < yinBuffer[x0] ? tauEstimate : x0;
-        } else {
-            const s0 = yinBuffer[x0];
-            const s1 = yinBuffer[tauEstimate];
-            const s2 = yinBuffer[x2];
-            betterTau = tauEstimate + (s2 - s0) / (2 * (2 * s1 - s2 - s0));
-        }
-
-        const frequency = sampleRate / betterTau;
-
-        // Vocal frequency boundaries (65 Hz to 1200 Hz) - Mandra, Madhya & Taar Saptak
-        if (frequency < 65 || frequency > 1200) return -1;
-
-        return frequency;
-    }
-
-    stop() {
-        this.isRunning = false;
-    }
+    if (!best || d[best] > 0.25) return empty
+    const a = d[best - 1],
+      b = d[best],
+      c = d[best + 1]
+    const offset = (0.5 * (a - c)) / (a + c - 2 * b || 1)
+    const hz = rate / (best + offset)
+    if (hz < 64 || hz > 1205) return empty
+    return { hz, confidence: 1 - b, rms, window: (1000 * (size + best + 1)) / rate }
+  }
 }

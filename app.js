@@ -1,1265 +1,926 @@
-// ============================================================
-// AI HARMONIUM MASTER — Authentic Application Logic
-// ============================================================
+import { HarmoniumSynth } from './audio/synth.js'
+import { Input } from './audio/input.js'
+import { Rhythm } from './audio/rhythm.js'
+import { Accompanist } from './ai/accompanist.js'
+import { pulse, tonic } from './ai/phrases.js'
+import { KEY_MAP, fold, name, freq, midi, contour, RAAG_NOTES, pc } from './studio/music.js'
+import {
+  setup,
+  $,
+  tr,
+  val,
+  num,
+  pressed,
+  set,
+  toggle,
+  swara,
+  labels,
+  language,
+  tracks,
+  scope,
+  el,
+  key,
+  panel,
+  notice,
+} from './studio/ui.js'
+import { Practice } from './studio/practice.js'
+import { Profile, apply, snapshot } from './studio/profile.js'
+import { record, download, midiFile } from './studio/record.js'
 
-// ---- Note & Sargam Definitions ----
-const NOTE_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
-const SARGAM_NAMES = ['Sa', 'Re♭', 'Re', 'Ga♭', 'Ga', 'Ma', 'Ma♯', 'Pa', 'Dha♭', 'Dha', 'Ni♭', 'Ni'];
-const SARGAM_HINDI = ['सा', 'रे♭', 'रे', 'ग♭', 'ग', 'म', 'म♯', 'प', 'ध♭', 'ध', 'नि♭', 'नि'];
-const BLACK_KEY_INDICES = [1, 3, 6, 8, 10]; // C#, D#, F#, G#, A#
-const WHITE_KEY_INDICES = [0, 2, 4, 5, 7, 9, 11]; // C, D, E, F, G, A, B
-
-// ============================================================
-// CONTINUOUS FULL 3-OCTAVE KEYBOARD MAPPING (37 Keys Total)
-// Middle Octave (Madhya): 100% UNCHANGED (Home row A-J + W,E,T,Y,U)
-// Lower Octave (Mandra): Bottom row Z-M + Numbers 1-5 (and Q)
-// High Octave (Taar): Upper Home row K-' + Numbers 6-= (and [ ] \ , . /)
-// Coupler Toggle: ` (Backtick)   Start/Stop: Space
-// ============================================================
-const KEY_MAP = {
-    // ---- MANDRA SAPTAK (Lower Octave 3) ----
-    // White keys (Bottom Row: Z X C V B N M)
-    'z': -12, // Mandra Sa   (C3)
-    'x': -10, // Mandra Re   (D3)
-    'c': -8,  // Mandra Ga   (E3)
-    'v': -7,  // Mandra Ma   (F3)
-    'b': -5,  // Mandra Pa   (G3)
-    'n': -3,  // Mandra Dha  (A3)
-    'm': -1,  // Mandra Ni   (B3)
-
-    // Black keys (Number Row 1-5 & Q)
-    'q': -11, // Mandra Re♭  (C#3)
-    '1': -11, // Mandra Re♭  (C#3) (alias)
-    '2': -9,  // Mandra Ga♭  (D#3)
-    '3': -6,  // Mandra Ma♯  (F#3)
-    '4': -4,  // Mandra Dha♭ (G#3)
-    '5': -2,  // Mandra Ni♭  (A#3)
-
-    // ---- MADHYA SAPTAK (Middle Octave 4) — 100% UNCHANGED ----
-    // White keys (Home Row)
-    'a': 0,   // Sa      (C4)
-    's': 2,   // Re      (D4)
-    'd': 4,   // Ga      (E4)
-    'f': 5,   // Ma      (F4)
-    'g': 7,   // Pa      (G4)
-    'h': 9,   // Dha     (A4)
-    'j': 11,  // Ni      (B4)
-
-    // Black keys (Upper Row)
-    'w': 1,   // Re♭     (C#4)
-    'e': 3,   // Ga♭     (D#4)
-    't': 6,   // Ma♯     (F#4)
-    'y': 8,   // Dha♭    (G#4)
-    'u': 10,  // Ni♭     (A#4)
-
-    // ---- TAAR SAPTAK (High Octave 5 & C6) ----
-    // Existing High Notes — 100% UNCHANGED
-    'k': 12,  // Taar Sa  (C5)
-    'o': 13,  // Taar Re♭ (C#5)
-    'l': 14,  // Taar Re  (D5)
-    'p': 15,  // Taar Ga♭ (D#5)
-    ';': 16,  // Taar Ga  (E5)
-    "'": 17,  // Taar Ma  (F5)
-
-    // Upper High Notes (Number Row 6-= and Punctuation [ ] \ , . /)
-    '6': 18,  // Taar Ma♯ (F#5)
-    '[': 18,  // Taar Ma♯ (F#5) (alias)
-
-    '7': 19,  // Taar Pa  (G5)
-    ',': 19,  // Taar Pa  (G5) (alias)
-
-    '8': 20,  // Taar Dha♭(G#5)
-    ']': 20,  // Taar Dha♭(G#5) (alias)
-
-    '9': 21,  // Taar Dha (A5)
-    '.': 21,  // Taar Dha (A5) (alias)
-
-    '0': 22,  // Taar Ni♭ (A#5)
-
-    '-': 23,  // Taar Ni  (B5)
-    '/': 23,  // Taar Ni  (B5) (alias)
-
-    '=': 24,  // Ati-Taar Sa (C6)
-    '\\': 24, // Ati-Taar Sa (C6) (alias)
-};
-
-// Maps note-index-offset (-12 to 24) → computer keyboard shortcut label
-const KEY_LABELS_MAP = {
-    // Mandra Saptak (Octave 3)
-    [-12]: 'Z',  // C3 (Mandra Sa)
-    [-11]: '1',  // C#3 (Mandra Re♭)
-    [-10]: 'X',  // D3 (Mandra Re)
-    [-9]:  '2',  // D#3 (Mandra Ga♭)
-    [-8]:  'C',  // E3 (Mandra Ga)
-    [-7]:  'V',  // F3 (Mandra Ma)
-    [-6]:  '3',  // F#3 (Mandra Ma♯)
-    [-5]:  'B',  // G3 (Mandra Pa)
-    [-4]:  '4',  // G#3 (Mandra Dha♭)
-    [-3]:  'N',  // A3 (Mandra Dha)
-    [-2]:  '5',  // A#3 (Mandra Ni♭)
-    [-1]:  'M',  // B3 (Mandra Ni)
-
-    // Madhya Saptak (Octave 4) — 100% UNCHANGED!
-    0:  'A',  // C4 (Sa)
-    1:  'W',  // C#4 (Re♭)
-    2:  'S',  // D4 (Re)
-    3:  'E',  // D#4 (Ga♭)
-    4:  'D',  // E4 (Ga)
-    5:  'F',  // F4 (Ma)
-    6:  'T',  // F#4 (Ma♯)
-    7:  'G',  // G4 (Pa)
-    8:  'Y',  // G#4 (Dha♭)
-    9:  'H',  // A4 (Dha)
-    10: 'U',  // A#4 (Ni♭)
-    11: 'J',  // B4 (Ni)
-
-    // Taar Saptak (Octave 5 & C6) — 100% UNCHANGED for 12-17!
-    12: 'K',  // C5 (Taar Sa)
-    13: 'O',  // C#5 (Taar Re♭)
-    14: 'L',  // D5 (Taar Re)
-    15: 'P',  // D#5 (Taar Ga♭)
-    16: ';',  // E5 (Taar Ga)
-    17: "'",  // F5 (Taar Ma)
-
-    // Upper Taar Saptak
-    18: '6',  // F#5 (Taar Ma♯)
-    19: '7',  // G5 (Taar Pa)
-    20: '8',  // G#5 (Taar Dha♭)
-    21: '9',  // A5 (Taar Dha)
-    22: '0',  // A#5 (Taar Ni♭)
-    23: '-',  // B5 (Taar Ni)
-    24: '=',  // C6 (Ati-Taar Sa)
-};
-
-// Raag Note Indexes relative to Sa (0 = Sa, 1 = Re♭, 2 = Re, etc.)
-const RAAG_NOTES = {
-    'none': null,
-    'yaman': [0, 2, 4, 6, 7, 9, 11],       // Teevra Ma
-    'bhairav': [0, 1, 4, 5, 7, 8, 11],     // Komal Re, Komal Dha
-    'kafi': [0, 2, 3, 5, 7, 9, 10],        // Komal Ga, Komal Ni
-    'bhupali': [0, 2, 4, 7, 9],            // Pentatonic Sa Re Ga Pa Dha
-    'bilaval': [0, 2, 4, 5, 7, 9, 11],     // All Shuddha
-    'malkauns': [0, 3, 5, 8, 10],          // Pentatonic Sa Komal Ga Ma Komal Dha Komal Ni
-    'darbari': [0, 2, 3, 5, 7, 8, 10],     // Komal Ga, Komal Dha, Komal Ni
-    'bageshri': [0, 2, 3, 5, 7, 9, 10],    // Komal Ga, Komal Ni
-    'khamaj': [0, 2, 4, 5, 7, 9, 10, 11]   // Komal Ni + Shuddha Ni
-};
-
-const START_OCTAVE = 3;
-const NUM_OCTAVES = 3;
-const OCTAVE_NAMES = ['Mandra (मंद्र)', 'Madhya (मध्य)', 'Taar (तार)'];
-
-function noteFrequency(midiNote) {
-    return 440 * Math.pow(2, (midiNote - 69) / 12);
+setup()
+let ctx,
+  synth,
+  rhythm,
+  input,
+  beat,
+  calibration,
+  noiseFloor = 0,
+  retry,
+  manualTimer
+let trans = 0,
+  autoKey,
+  playing,
+  manual = [],
+  history = [],
+  overrideUntil = 0,
+  lastPaint = 0
+let stopRecording, recordTimer, recordStart
+const down = new Map(),
+  sustained = new Set(),
+  drones = ['Sa', 'Pa', 'Ma']
+const profile = new Profile((stats) => {
+  if ($('autoSa').checked && Number.isFinite(stats.sa)) changeSa(stats.sa)
+  if (stats.tempo) $('bpm').value = stats.tempo
+  sync()
+})
+const practice = new Practice(replay, () => {
+  $('mode').value = 'learn'
+  changeMode()
+})
+const player = new Accompanist({
+  cancel: () => {
+    if (playing?.reply) cancel()
+  },
+  play(n, v) {
+    autoOff()
+    autoKey = fold(n)
+    if (!down.size) reveal(autoKey)
+    sound(autoKey, 'live', v)
+    key(autoKey).classList.add('ai')
+  },
+  off: autoOff,
+  expression: (v) => synth.express('live', v),
+  onset(x, p) {
+    practice.input(x)
+    if (!beat && p && $('sync').checked) rhythm?.align(p.at, p.bpm)
+    if (p?.bpm !== beat?.bpm) {
+      beat = p
+      updateRhythm()
+    } else beat = p
+    if (val('mode') === 'bhajan' && !synth.activeDrones.has('bhajan'))
+      synth.toggleDrone('bhajan', pitch(num('sa')))
+  },
+  line(line, match, playback) {
+    if ($('autoSa').checked && line.sa != null) {
+      changeSa(line.sa)
+      $('autoSa').checked = false
+      notice('Sa · ' + name(line.sa))
+    }
+    if (profile.stage) {
+      for (const x of line.notes) profile.add(x, false)
+      return
+    }
+    remember({ ...line, known: !!match, playback })
+    const corrections = line.notes.some((x) => x.override != null)
+    if (corrections) {
+      const notes = line.notes.map((x) => ({ ...x, n: x.override ?? x.n }))
+      profile.learn({ ...line, notes, verified: true, replaces: line.notes })
+    } else profile.learn(line)
+  },
+  reply: (notes, times) => {
+    if (!profile.stage) replay(notes, times, true)
+  },
+})
+const gate = () => Math.max(noiseFloor, 0.019 - 0.00017 * num('sens'))
+const now = () => ctx?.currentTime || 0
+const pitch = (n) => freq(n, num('tune'))
+function audio() {
+  if (!ctx) {
+    ctx = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: 'interactive' })
+    synth = new HarmoniumSynth(ctx)
+    rhythm = new Rhythm(ctx, synth.mix, (i, bol, t) => {
+      setTimeout(
+        () => {
+          if (pressed('run')) $('beat').textContent = i + 1 + ' · ' + bol
+        },
+        Math.max(0, (t - now()) * 1000),
+      )
+    })
+    sync()
+  }
+  if (ctx.state === 'suspended') ctx.resume().catch((e) => notice(e.message))
 }
-
-function midiNoteNumber(octave, noteIndex) {
-    return (octave + 1) * 12 + noteIndex;
+function reveal(n) {
+  const el = key(n),
+    scroll = $('keyScroll')
+  if (scroll.scrollWidth <= scroll.clientWidth) return
+  const r = el.getBoundingClientRect(),
+    b = scroll.getBoundingClientRect()
+  if (r.left < b.left || r.right > b.right) scroll.scrollLeft += r.left - b.left - b.width / 2
 }
-
-// ---- Visualizer Class ----
-class Visualizer {
-    constructor(waveformCanvas, spectrumCanvas) {
-        this.waveformCanvas = waveformCanvas;
-        this.spectrumCanvas = spectrumCanvas;
-        this.waveCtx = waveformCanvas ? waveformCanvas.getContext('2d') : null;
-        this.specCtx = spectrumCanvas ? spectrumCanvas.getContext('2d') : null;
-        this.isRunning = false;
-    }
-
-    resize() {
-        [this.waveformCanvas, this.spectrumCanvas].forEach(canvas => {
-            if (!canvas) return;
-            const rect = canvas.getBoundingClientRect();
-            canvas.width = rect.width * (window.devicePixelRatio || 1);
-            canvas.height = rect.height * (window.devicePixelRatio || 1);
-            const ctx = canvas.getContext('2d');
-            ctx.scale(window.devicePixelRatio || 1, window.devicePixelRatio || 1);
-        });
-    }
-
-    start(analyser) {
-        this.analyser = analyser;
-        this.isRunning = true;
-        this.timeData = new Uint8Array(analyser.frequencyBinCount);
-        this.freqData = new Uint8Array(analyser.frequencyBinCount);
-        this.resize();
-        this._draw();
-    }
-
-    stop() {
-        this.isRunning = false;
-        this._clearCanvas(this.waveCtx, this.waveformCanvas);
-        this._clearCanvas(this.specCtx, this.spectrumCanvas);
-    }
-
-    _clearCanvas(ctx, canvas) {
-        if (!canvas || !ctx) return;
-        const w = canvas.getBoundingClientRect().width;
-        const h = canvas.getBoundingClientRect().height;
-        ctx.fillStyle = '#0a0a0f';
-        ctx.fillRect(0, 0, w, h);
-    }
-
-    _draw() {
-        if (!this.isRunning) return;
-        requestAnimationFrame(() => this._draw());
-
-        this.analyser.getByteTimeDomainData(this.timeData);
-        this.analyser.getByteFrequencyData(this.freqData);
-
-        this._drawWaveform();
-        this._drawSpectrum();
-    }
-
-    _drawWaveform() {
-        const canvas = this.waveformCanvas;
-        const ctx = this.waveCtx;
-        if (!canvas || !ctx) return;
-        const w = canvas.getBoundingClientRect().width;
-        const h = canvas.getBoundingClientRect().height;
-
-        ctx.fillStyle = 'rgba(10, 10, 15, 0.3)';
-        ctx.fillRect(0, 0, w, h);
-
-        ctx.lineWidth = 2.5;
-        ctx.strokeStyle = '#FFD700';
-        ctx.shadowColor = '#FFD700';
-        ctx.shadowBlur = 8;
-        ctx.beginPath();
-
-        const sliceWidth = w / this.timeData.length;
-        let x = 0;
-
-        for (let i = 0; i < this.timeData.length; i++) {
-            const v = this.timeData[i] / 128.0;
-            const y = (v * h) / 2;
-            if (i === 0) ctx.moveTo(x, y);
-            else ctx.lineTo(x, y);
-            x += sliceWidth;
-        }
-
-        ctx.lineTo(w, h / 2);
-        ctx.stroke();
-        ctx.shadowBlur = 0;
-    }
-
-    _drawSpectrum() {
-        const canvas = this.spectrumCanvas;
-        const ctx = this.specCtx;
-        if (!canvas || !ctx) return;
-        const w = canvas.getBoundingClientRect().width;
-        const h = canvas.getBoundingClientRect().height;
-
-        ctx.fillStyle = 'rgba(10, 10, 15, 0.3)';
-        ctx.fillRect(0, 0, w, h);
-
-        const barCount = 64;
-        const step = Math.floor(this.freqData.length / barCount);
-        const barWidth = w / barCount - 1;
-
-        for (let i = 0; i < barCount; i++) {
-            const value = this.freqData[i * step];
-            const percent = value / 255;
-            const barHeight = percent * h * 0.9;
-
-            const hue = 38 + percent * 20;
-            ctx.fillStyle = `hsla(${hue}, 95%, ${50 + percent * 25}%, ${0.7 + percent * 0.3})`;
-            ctx.shadowColor = `hsla(${hue}, 90%, 50%, 0.5)`;
-            ctx.shadowBlur = 4;
-
-            ctx.fillRect(i * (barWidth + 1), h - barHeight, barWidth, barHeight);
-        }
-        ctx.shadowBlur = 0;
-    }
+function sound(n, id, v) {
+  synth.noteOn(pitch(n + 12 * num('oct')), id, v)
+  $('folds').parentElement.classList.add('playing')
 }
-
-// ---- Dynamic Sargam NoteMapper Class ----
-class NoteMapper {
-    constructor() {
-        this.baseFreq = 261.63; // C4 default Sa
-        this.baseMidi = 60;
-    }
-
-    setBaseFrequency(freq) {
-        this.baseFreq = freq;
-        this.baseMidi = Math.round(69 + 12 * Math.log2(freq / 440));
-    }
-
-    frequencyToNote(frequency) {
-        if (frequency <= 0) return null;
-
-        const midiNote = 69 + 12 * Math.log2(frequency / 440);
-        const roundedMidi = Math.round(midiNote);
-
-        const noteIndex = ((roundedMidi % 12) + 12) % 12; // 0 = C, 1 = C#...
-        
-        // Dynamic Sargam calculation relative to chosen Base Sa!
-        const sargamIndex = ((roundedMidi - this.baseMidi) % 12 + 12) % 12;
-
-        const octave = Math.floor(roundedMidi / 12) - 1;
-
-        const exactFreq = 440 * Math.pow(2, (roundedMidi - 69) / 12);
-        const cents = 1200 * Math.log2(frequency / exactFreq);
-
-        return {
-            noteName: NOTE_NAMES[noteIndex],
-            sargam: SARGAM_NAMES[sargamIndex],
-            sargamHindi: SARGAM_HINDI[sargamIndex],
-            sargamIndex: sargamIndex,
-            octave: octave,
-            midi: roundedMidi,
-            frequency: exactFreq,
-            detectedFrequency: frequency,
-            cents: cents,
-            noteId: `${NOTE_NAMES[noteIndex]}${octave}`,
-            isBlack: BLACK_KEY_INDICES.includes(noteIndex)
-        };
-    }
+function release(id, seconds = 0.05) {
+  synth?.noteOff(id, seconds)
+  if (!synth?.activeNotes.size) $('folds').parentElement.classList.remove('playing')
 }
-
-// ---- Main Harmonium App Class ----
-class HarmoniumApp {
-    constructor() {
-        this.mode = 'auto';
-        this.isListening = false;
-        this.currentOctave = 4;
-        this.pressedKeys = new Set();
-        this.lastDetectedNote = null;
-        this.detectionCooldown = 0;
-        this.labelMode = 'sargam';
-        this.currentRaag = 'none';
-        this.transposeSemitones = 0;
-        this.bellowsPressure = 0.9;
-
-        // Audio Engine
-        this.audioContext = null;
-        this.synth = null;
-        this.pitchDetector = null;
-        this.pitchSmoother = new PitchSmoother(3); // Responsive 3-frame median pitch smoothing
-        this.noteMapper = new NoteMapper();
-        this.analyser = null;
-        this.mediaStream = null;
-
-        // Audio Recorder State
-        this.mediaRecorder = null;
-        this.recordedChunks = [];
-        this.isRecording = false;
-
-        // MIDI State
-        this.midiAccess = null;
-
-        // UI Mapping
-        this.visualizer = null;
-        this.keyElements = new Map();
-
-        this._cacheDOM();
-        this._buildKeyboard();
-        this._bindEvents();
-        this._initMIDI();
-        this._updateModeUI();
-    }
-
-    _cacheDOM() {
-        this.dom = {
-            keyboard: document.getElementById('keyboard'),
-            octaveLabels: document.getElementById('octaveLabels'),
-            startBtn: document.getElementById('startBtn'),
-            startBtnLabel: document.getElementById('startBtnLabel'),
-            modeToggle: document.getElementById('modeToggle'),
-            modeBadge: document.getElementById('modeBadge'),
-            modeLabel: document.getElementById('modeLabel'),
-            midiBadge: document.getElementById('midiBadge'),
-            midiLabel: document.getElementById('midiLabel'),
-            volumeSlider: document.getElementById('volumeSlider'),
-            volumeValue: document.getElementById('volumeValue'),
-            sensitivitySlider: document.getElementById('sensitivitySlider'),
-            sensitivityValue: document.getElementById('sensitivityValue'),
-            baseNoteSelect: document.getElementById('baseNoteSelect'),
-            transDown: document.getElementById('transDown'),
-            transUp: document.getElementById('transUp'),
-            transVal: document.getElementById('transVal'),
-            labelModeSelect: document.getElementById('labelModeSelect'),
-            raagSelect: document.getElementById('raagSelect'),
-            tanpuraBtn: document.getElementById('tanpuraBtn'),
-            tanpuraKeySelect: document.getElementById('tanpuraKeySelect'),
-            tanpuraModeSelect: document.getElementById('tanpuraModeSelect'),
-            tanpuraVol: document.getElementById('tanpuraVol'),
-            recBtn: document.getElementById('recBtn'),
-            recStopBtn: document.getElementById('recStopBtn'),
-            recPlayback: document.getElementById('recPlayback'),
-            recDownload: document.getElementById('recDownload'),
-            stopBass: document.getElementById('stopBass'),
-            stopMale: document.getElementById('stopMale'),
-            stopFemale: document.getElementById('stopFemale'),
-            couplerToggle: document.getElementById('couplerToggle'),
-            couplerKnob: document.getElementById('couplerKnob'),
-            bellowsMeterFill: document.getElementById('bellowsMeterFill'),
-            detectionDisplay: document.getElementById('detectionDisplay'),
-            detectedNote: document.getElementById('detectedNote'),
-            detectedSargam: document.getElementById('detectedSargam'),
-            detectedFreq: document.getElementById('detectedFreq'),
-            confidenceFill: document.getElementById('confidenceFill'),
-            bellows: document.getElementById('bellows'),
-            waveformCanvas: document.getElementById('waveformCanvas'),
-            spectrumCanvas: document.getElementById('spectrumCanvas')
-        };
-    }
-
-    _buildKeyboard() {
-        this.dom.keyboard.innerHTML = '';
-        this.dom.octaveLabels.innerHTML = '';
-        this.keyElements.clear();
-
-        for (let oct = START_OCTAVE; oct < START_OCTAVE + NUM_OCTAVES; oct++) {
-            const label = document.createElement('div');
-            label.className = 'octave-label' + (oct === this.currentOctave ? ' active-octave' : '');
-            label.textContent = `${OCTAVE_NAMES[oct - START_OCTAVE]} (${oct})`;
-            label.dataset.oct = oct;
-            label.title = 'Click to switch keyboard to this octave (or press Z/X)';
-            label.addEventListener('click', () => {
-                this.currentOctave = oct;
-                this._updateKeyLabels();
-            });
-            this.dom.octaveLabels.appendChild(label);
-
-            const octaveDiv = document.createElement('div');
-            octaveDiv.className = 'octave';
-
-            WHITE_KEY_INDICES.forEach(noteIdx => {
-                const midi = midiNoteNumber(oct, noteIdx);
-                const freq = noteFrequency(midi);
-                const noteId = `${NOTE_NAMES[noteIdx]}${oct}`;
-
-                const key = document.createElement('div');
-                key.className = 'key white-key';
-                key.dataset.note = noteId;
-                key.dataset.freq = freq.toFixed(2);
-                key.dataset.noteIdx = noteIdx;
-                key.dataset.oct = oct;
-                key.dataset.midi = midi;
-
-                key.innerHTML = this._generateKeyContent(midi, noteIdx, oct);
-
-                octaveDiv.appendChild(key);
-                this.keyElements.set(noteId, key);
-            });
-
-            BLACK_KEY_INDICES.forEach(noteIdx => {
-                const midi = midiNoteNumber(oct, noteIdx);
-                const freq = noteFrequency(midi);
-                const noteId = `${NOTE_NAMES[noteIdx]}${oct}`;
-
-                const key = document.createElement('div');
-                key.className = 'key black-key';
-                key.dataset.note = noteId;
-                key.dataset.freq = freq.toFixed(2);
-                key.dataset.noteIdx = noteIdx;
-                key.dataset.oct = oct;
-                key.dataset.midi = midi;
-
-                const blackPosMap = { 1: 1, 3: 2, 6: 4, 8: 5, 10: 6 };
-                const whiteKeyPos = blackPosMap[noteIdx];
-                key.style.left = `calc(${whiteKeyPos} * var(--white-key-width) - var(--black-key-width) / 2)`;
-
-                key.innerHTML = this._generateKeyContent(midi, noteIdx, oct);
-
-                octaveDiv.appendChild(key);
-                this.keyElements.set(noteId, key);
-            });
-
-            this.dom.keyboard.appendChild(octaveDiv);
-        }
-
-        // Final High Sa Key
-        const finalOct = START_OCTAVE + NUM_OCTAVES;
-        const finalMidi = midiNoteNumber(finalOct, 0);
-        const finalFreq = noteFrequency(finalMidi);
-        const finalNoteId = `C${finalOct}`;
-
-        const finalOctDiv = document.createElement('div');
-        finalOctDiv.className = 'octave octave-final';
-
-        const finalKey = document.createElement('div');
-        finalKey.className = 'key white-key';
-        finalKey.dataset.note = finalNoteId;
-        finalKey.dataset.freq = finalFreq.toFixed(2);
-        finalKey.dataset.noteIdx = 0;
-        finalKey.dataset.oct = finalOct;
-        finalKey.dataset.midi = finalMidi;
-        finalKey.innerHTML = this._generateKeyContent(finalMidi, 0, finalOct);
-        
-        finalOctDiv.appendChild(finalKey);
-        this.dom.keyboard.appendChild(finalOctDiv);
-        this.keyElements.set(finalNoteId, finalKey);
-
-        const finalLabel = document.createElement('div');
-        finalLabel.className = 'octave-label octave-label-final';
-        finalLabel.textContent = '↑';
-        this.dom.octaveLabels.appendChild(finalLabel);
-
-        this._updateRaagHighlight();
-    }
-
-    _generateKeyContent(midi, noteIdx, oct) {
-        const sargamIdx = ((midi - this.noteMapper.baseMidi) % 12 + 12) % 12;
-        const sargamName = SARGAM_NAMES[sargamIdx];
-        const hindiName = SARGAM_HINDI[sargamIdx];
-
-        // Find computer keyboard key for this note across all 3 octaves
-        const keyOffset = (oct - 4) * 12 + noteIdx;
-        const kbdLabel = KEY_LABELS_MAP[keyOffset];
-
-        let kbdHtml = '';
-        if (kbdLabel !== undefined) {
-            kbdHtml = `<span class="key-kbd">${kbdLabel}</span>`;
-        } else {
-            kbdHtml = `<span class="key-kbd empty"></span>`;
-        }
-
-        let mainLabel = sargamName;
-        let subLabel = hindiName;
-        if (this.labelMode === 'hindi') {
-            mainLabel = hindiName;
-            subLabel = sargamName;
-        } else if (this.labelMode === 'western') {
-            mainLabel = `${NOTE_NAMES[noteIdx]}${oct}`;
-            subLabel = sargamName;
-        }
-
-        return `
-            <span class="key-label">
-                ${kbdHtml}
-                <span class="key-sargam">${mainLabel}</span>
-                <span class="key-hindi">${subLabel}</span>
-            </span>
-        `;
-    }
-
-    _updateKeyLabels() {
-        this.keyElements.forEach((keyEl) => {
-            const midi = parseInt(keyEl.dataset.midi, 10);
-            const noteIdx = parseInt(keyEl.dataset.noteIdx, 10);
-            const oct = parseInt(keyEl.dataset.oct, 10);
-            keyEl.innerHTML = this._generateKeyContent(midi, noteIdx, oct);
-        });
-        this._updateOctaveHeaderHighlight();
-    }
-
-    _updateOctaveHeaderHighlight() {
-        if (!this.dom.octaveLabels) return;
-        const labels = this.dom.octaveLabels.querySelectorAll('.octave-label:not(.octave-label-final)');
-        labels.forEach((lbl) => {
-            const oct = parseInt(lbl.dataset.oct, 10);
-            if (oct === this.currentOctave) {
-                lbl.classList.add('active-octave');
-            } else {
-                lbl.classList.remove('active-octave');
-            }
-        });
-    }
-
-    _updateRaagHighlight() {
-        const allowedIndices = RAAG_NOTES[this.currentRaag];
-        this.keyElements.forEach((keyEl) => {
-            const midi = parseInt(keyEl.dataset.midi, 10);
-            const sargamIdx = ((midi - this.noteMapper.baseMidi) % 12 + 12) % 12;
-            if (!allowedIndices) {
-                keyEl.classList.remove('dimmed-key', 'raag-key');
-            } else if (allowedIndices.includes(sargamIdx)) {
-                keyEl.classList.add('raag-key');
-                keyEl.classList.remove('dimmed-key');
-            } else {
-                keyEl.classList.add('dimmed-key');
-                keyEl.classList.remove('raag-key');
-            }
-        });
-    }
-
-    _updateDroneFrequencies() {
-        const baseFreq = parseFloat(this.dom.baseNoteSelect.value) || 261.63;
-        document.querySelectorAll('.drone-stop').forEach(stop => {
-            const droneType = stop.dataset.drone;
-            let freq = baseFreq;
-            if (droneType === 'Pa') freq = baseFreq * Math.pow(2, 7 / 12);
-            if (droneType === 'Ma') freq = baseFreq * Math.pow(2, 5 / 12);
-            stop.dataset.freq = freq.toFixed(2);
-        });
-    }
-
-    _bindEvents() {
-        this.dom.modeToggle.querySelectorAll('.toggle-btn').forEach(btn => {
-            btn.addEventListener('click', () => {
-                this.mode = btn.dataset.mode;
-                this._updateModeUI();
-                if (this.mode === 'manual') {
-                    this._stopAutoDetect();
-                }
-            });
-        });
-
-        this.dom.startBtn.addEventListener('click', () => this._toggleListening());
-
-        this.dom.volumeSlider.addEventListener('input', (e) => {
-            const val = e.target.value;
-            this.dom.volumeValue.textContent = val + '%';
-            if (this.synth) this.synth.setVolume(val / 100);
-        });
-
-        this.dom.sensitivitySlider.addEventListener('input', (e) => {
-            const val = e.target.value;
-            this.dom.sensitivityValue.textContent = val + '%';
-            if (this.pitchDetector) this.pitchDetector.setSensitivity(val / 100);
-        });
-
-        this.dom.baseNoteSelect.addEventListener('change', (e) => {
-            const freq = parseFloat(e.target.value);
-            this.noteMapper.setBaseFrequency(freq);
-            this._updateKeyLabels();
-            this._updateRaagHighlight();
-            this._updateDroneFrequencies();
-        });
-        this._updateDroneFrequencies();
-
-        // Immediate audio warm-up on any first user gesture
-        const onFirstInteraction = async () => {
-            window.removeEventListener('pointerdown', onFirstInteraction);
-            window.removeEventListener('keydown', onFirstInteraction);
-            try {
-                await this._initAudio();
-                if (this.audioContext && this.audioContext.state === 'suspended') {
-                    await this.audioContext.resume();
-                }
-            } catch (e) {}
-        };
-        window.addEventListener('pointerdown', onFirstInteraction, { once: true });
-        window.addEventListener('keydown', onFirstInteraction, { once: true });
-
-        this.dom.transDown.addEventListener('click', () => this._changeTranspose(-1));
-        this.dom.transUp.addEventListener('click', () => this._changeTranspose(1));
-
-        this.dom.labelModeSelect.addEventListener('change', (e) => {
-            this.labelMode = e.target.value;
-            this._updateKeyLabels();
-        });
-
-        this.dom.raagSelect.addEventListener('change', (e) => {
-            this.currentRaag = e.target.value;
-            this._updateRaagHighlight();
-        });
-
-        document.querySelectorAll('.reed-stop[data-stop]').forEach(stop => {
-            stop.addEventListener('click', async () => {
-                await this._initAudio();
-                const stopType = stop.dataset.stop;
-                const knob = stop.querySelector('.stop-knob');
-                const isActive = knob.classList.toggle('active');
-                if (this.synth) this.synth.setStop(stopType, isActive);
-            });
-        });
-
-        this.dom.couplerToggle.addEventListener('click', async () => {
-            await this._initAudio();
-            const isActive = this.dom.couplerKnob.classList.toggle('active');
-            if (this.synth) this.synth.setCoupler(isActive);
-        });
-
-        document.querySelectorAll('.drone-stop').forEach(stop => {
-            stop.addEventListener('click', async () => {
-                await this._initAudio();
-                if (this.audioContext && this.audioContext.state === 'suspended') {
-                    await this.audioContext.resume();
-                }
-                const droneKey = stop.dataset.drone;
-                const freq = parseFloat(stop.dataset.freq);
-                const knob = stop.querySelector('.stop-knob');
-                if (this.synth) {
-                    const isNowActive = this.synth.toggleDrone(droneKey, freq);
-                    knob.classList.toggle('active', isNowActive);
-                }
-            });
-        });
-
-        this.dom.tanpuraBtn.addEventListener('click', async () => {
-            await this._initAudio();
-            if (this.synth) {
-                if (this.synth.tanpuraState.playing) {
-                    this.synth.stopTanpura();
-                    this.dom.tanpuraBtn.textContent = '▶ Start Tanpura';
-                    this.dom.tanpuraBtn.classList.remove('active');
-                } else {
-                    const freq = parseFloat(this.dom.tanpuraKeySelect.value);
-                    const mode = this.dom.tanpuraModeSelect.value;
-                    const vol = parseFloat(this.dom.tanpuraVol.value) / 100;
-                    this.synth.startTanpura(freq, mode, vol);
-                    this.dom.tanpuraBtn.textContent = '⏹ Stop Tanpura';
-                    this.dom.tanpuraBtn.classList.add('active');
-                }
-            }
-        });
-
-        this.dom.tanpuraKeySelect.addEventListener('change', () => {
-            if (this.synth && this.synth.tanpuraState.playing) {
-                const freq = parseFloat(this.dom.tanpuraKeySelect.value);
-                const mode = this.dom.tanpuraModeSelect.value;
-                const vol = parseFloat(this.dom.tanpuraVol.value) / 100;
-                this.synth.startTanpura(freq, mode, vol);
-            }
-        });
-
-        this.dom.tanpuraModeSelect.addEventListener('change', () => {
-            if (this.synth && this.synth.tanpuraState.playing) {
-                const freq = parseFloat(this.dom.tanpuraKeySelect.value);
-                const mode = this.dom.tanpuraModeSelect.value;
-                const vol = parseFloat(this.dom.tanpuraVol.value) / 100;
-                this.synth.startTanpura(freq, mode, vol);
-            }
-        });
-
-        this.dom.tanpuraVol.addEventListener('input', (e) => {
-            if (this.synth) this.synth.setTanpuraVolume(parseFloat(e.target.value) / 100);
-        });
-
-        this.dom.recBtn.addEventListener('click', () => this._startRecording());
-        this.dom.recStopBtn.addEventListener('click', () => this._stopRecording());
-
-        let isBellowsDragging = false;
-        this.dom.bellows.addEventListener('mousedown', () => {
-            isBellowsDragging = true;
-            this._pumpBellowsAir(0.95);
-        });
-        window.addEventListener('mouseup', () => { isBellowsDragging = false; });
-        this.dom.bellows.addEventListener('mousemove', () => {
-            if (isBellowsDragging) this._pumpBellowsAir(1.1);
-        });
-
-        // Glissando / Mouse Drag & Slide Support
-        let isMouseDown = false;
-        let currentMouseKey = null;
-
-        this.dom.keyboard.addEventListener('mousedown', async (e) => {
-            if (this.mode !== 'manual') return;
-            await this._initAudio();
-            if (this.audioContext && this.audioContext.state === 'suspended') {
-                await this.audioContext.resume();
-            }
-            isMouseDown = true;
-            const key = e.target.closest('.key');
-            if (key) {
-                currentMouseKey = key;
-                this._manualNoteOn(key);
-            }
-        });
-
-        this.dom.keyboard.addEventListener('mousemove', (e) => {
-            if (!isMouseDown || this.mode !== 'manual') return;
-            const key = document.elementFromPoint(e.clientX, e.clientY)?.closest('.key');
-            if (key && key !== currentMouseKey) {
-                if (currentMouseKey) this._manualNoteOff(currentMouseKey);
-                currentMouseKey = key;
-                this._manualNoteOn(key);
-            }
-        });
-
-        window.addEventListener('mouseup', () => {
-            if (isMouseDown) {
-                isMouseDown = false;
-                if (currentMouseKey) {
-                    this._manualNoteOff(currentMouseKey);
-                    currentMouseKey = null;
-                }
-            }
-        });
-
-        this.dom.keyboard.addEventListener('mouseleave', () => {
-            if (this.mode !== 'manual') return;
-            if (isMouseDown && currentMouseKey) {
-                this._manualNoteOff(currentMouseKey);
-                currentMouseKey = null;
-            }
-            this.keyElements.forEach((el) => {
-                if (el.classList.contains('active')) this._manualNoteOff(el);
-            });
-        });
-
-        // Touch Glissando Support for Mobile / Tablets
-        const activeTouches = new Map();
-
-        this.dom.keyboard.addEventListener('touchstart', async (e) => {
-            if (this.mode !== 'manual') return;
-            e.preventDefault();
-            await this._initAudio();
-            if (this.audioContext && this.audioContext.state === 'suspended') {
-                await this.audioContext.resume();
-            }
-            for (let i = 0; i < e.changedTouches.length; i++) {
-                const touch = e.changedTouches[i];
-                const key = document.elementFromPoint(touch.clientX, touch.clientY)?.closest('.key');
-                if (key) {
-                    activeTouches.set(touch.identifier, key);
-                    this._manualNoteOn(key);
-                }
-            }
-        }, { passive: false });
-
-        this.dom.keyboard.addEventListener('touchmove', (e) => {
-            if (this.mode !== 'manual') return;
-            e.preventDefault();
-            for (let i = 0; i < e.changedTouches.length; i++) {
-                const touch = e.changedTouches[i];
-                const key = document.elementFromPoint(touch.clientX, touch.clientY)?.closest('.key');
-                const prevKey = activeTouches.get(touch.identifier);
-                if (key && key !== prevKey) {
-                    if (prevKey) this._manualNoteOff(prevKey);
-                    activeTouches.set(touch.identifier, key);
-                    this._manualNoteOn(key);
-                }
-            }
-        }, { passive: false });
-
-        this.dom.keyboard.addEventListener('touchend', (e) => {
-            if (this.mode !== 'manual') return;
-            e.preventDefault();
-            for (let i = 0; i < e.changedTouches.length; i++) {
-                const touch = e.changedTouches[i];
-                const key = activeTouches.get(touch.identifier);
-                if (key) {
-                    this._manualNoteOff(key);
-                    activeTouches.delete(touch.identifier);
-                }
-            }
-        }, { passive: false });
-
-        this.dom.keyboard.addEventListener('touchcancel', (e) => {
-            if (this.mode !== 'manual') return;
-            for (let i = 0; i < e.changedTouches.length; i++) {
-                const touch = e.changedTouches[i];
-                const key = activeTouches.get(touch.identifier);
-                if (key) {
-                    this._manualNoteOff(key);
-                    activeTouches.delete(touch.identifier);
-                }
-            }
-        });
-
-        document.addEventListener('keydown', async (e) => {
-            if (e.repeat) return;
-            if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
-            const lowerKey = e.key.toLowerCase();
-
-            if (lowerKey === ' ') {
-                e.preventDefault();
-                await this._toggleListening();
-                return;
-            }
-
-            if (lowerKey === '`') {
-                // Backtick = Coupler toggle
-                await this._initAudio();
-                const isActive = this.dom.couplerKnob.classList.toggle('active');
-                if (this.synth) this.synth.setCoupler(isActive);
-                return;
-            }
-
-            if (this.mode !== 'manual') return;
-            if (KEY_MAP.hasOwnProperty(lowerKey)) {
-                e.preventDefault();
-                await this._initAudio();
-                if (this.audioContext && this.audioContext.state === 'suspended') {
-                    await this.audioContext.resume();
-                }
-                const noteOffset = KEY_MAP[lowerKey];
-                const octave = 4 + Math.floor(noteOffset / 12);
-                const noteIdx = ((noteOffset % 12) + 12) % 12;
-                const noteId = `${NOTE_NAMES[noteIdx]}${octave}`;
-                const keyEl = this.keyElements.get(noteId);
-                if (keyEl && !this.pressedKeys.has(lowerKey)) {
-                    this.pressedKeys.add(lowerKey);
-                    this._manualNoteOn(keyEl);
-                }
-            }
-        });
-
-        document.addEventListener('keyup', (e) => {
-            const lowerKey = e.key.toLowerCase();
-            if (this.mode !== 'manual') return;
-            if (KEY_MAP.hasOwnProperty(lowerKey)) {
-                const noteOffset = KEY_MAP[lowerKey];
-                const octave = 4 + Math.floor(noteOffset / 12);
-                const noteIdx = ((noteOffset % 12) + 12) % 12;
-                const noteId = `${NOTE_NAMES[noteIdx]}${octave}`;
-                const keyEl = this.keyElements.get(noteId);
-                if (keyEl) {
-                    this.pressedKeys.delete(lowerKey);
-                    this._manualNoteOff(keyEl);
-                }
-            }
-        });
-
-        window.addEventListener('resize', () => {
-            if (this.visualizer) this.visualizer.resize();
-        });
-    }
-
-    _changeTranspose(delta) {
-        this.transposeSemitones = Math.max(-6, Math.min(6, this.transposeSemitones + delta));
-        const rootName = NOTE_NAMES[(this.transposeSemitones + 12) % 12];
-        const sign = this.transposeSemitones > 0 ? `+${this.transposeSemitones}` : `${this.transposeSemitones}`;
-        this.dom.transVal.textContent = `${sign} (${rootName})`;
-        if (this.synth) this.synth.setTranspose(this.transposeSemitones);
-    }
-
-    _pumpBellowsAir(amount = 0.95) {
-        this.bellowsPressure = amount;
-        this.dom.bellowsMeterFill.style.width = `${Math.min(100, amount * 90)}%`;
-        if (this.synth) this.synth.setBellowsPressure(amount);
-        this.dom.bellows.classList.add('breathing');
-        setTimeout(() => {
-            this.dom.bellowsMeterFill.style.width = '70%';
-        }, 1200);
-    }
-
-    async _initMIDI() {
-        if (navigator.requestMIDIAccess) {
-            try {
-                this.midiAccess = await navigator.requestMIDIAccess();
-                let hasInputs = false;
-                for (let input of this.midiAccess.inputs.values()) {
-                    input.onmidimessage = (msg) => this._onMIDIMessage(msg);
-                    hasInputs = true;
-                }
-                if (hasInputs) {
-                    this.dom.midiBadge.classList.add('active');
-                    this.dom.midiLabel.textContent = 'MIDI Connected 🎹';
-                }
-                this.midiAccess.onstatechange = (e) => {
-                    if (e.port.type === 'input' && e.port.state === 'connected') {
-                        e.port.onmidimessage = (msg) => this._onMIDIMessage(msg);
-                        this.dom.midiBadge.classList.add('active');
-                        this.dom.midiLabel.textContent = 'MIDI Connected 🎹';
-                    }
-                };
-            } catch (err) {
-                console.log('MIDI initialization skipped:', err);
-            }
-        }
-    }
-
-    _onMIDIMessage(event) {
-        const [command, note, velocity] = event.data;
-        const noteIndex = note % 12;
-        const octave = Math.floor(note / 12) - 1;
-        const noteId = `${NOTE_NAMES[noteIndex]}${octave}`;
-        const keyEl = this.keyElements.get(noteId);
-
-        if (command === 144 && velocity > 0) {
-            if (keyEl) this._manualNoteOn(keyEl);
-        } else if (command === 128 || (command === 144 && velocity === 0)) {
-            if (keyEl) this._manualNoteOff(keyEl);
-        }
-    }
-
-    async _startRecording() {
-        await this._initAudio();
-        this.recordedChunks = [];
-        const dest = this.audioContext.createMediaStreamDestination();
-        this.synth.compressor.connect(dest);
-
-        try {
-            this.mediaRecorder = new MediaRecorder(dest.stream);
-            this.mediaRecorder.ondataavailable = (e) => {
-                if (e.data.size > 0) this.recordedChunks.push(e.data);
-            };
-            this.mediaRecorder.onstop = () => {
-                const blob = new Blob(this.recordedChunks, { type: 'audio/wav' });
-                const url = URL.createObjectURL(blob);
-                this.dom.recPlayback.src = url;
-                this.dom.recPlayback.style.display = 'inline-block';
-                this.dom.recDownload.href = url;
-                this.dom.recDownload.style.display = 'inline-block';
-            };
-            this.mediaRecorder.start();
-            this.isRecording = true;
-            this.dom.recBtn.disabled = true;
-            this.dom.recStopBtn.disabled = false;
-            this.dom.recBtn.textContent = '⏺ Recording...';
-        } catch (e) {
-            alert('Audio recording not supported: ' + e.message);
-        }
-    }
-
-    _stopRecording() {
-        if (this.mediaRecorder && this.isRecording) {
-            this.mediaRecorder.stop();
-            this.isRecording = false;
-            this.dom.recBtn.disabled = false;
-            this.dom.recStopBtn.disabled = true;
-            this.dom.recBtn.textContent = '🔴 Record';
-        }
-    }
-
-    async _initAudio() {
-        if (this.audioContext && this.synth && this.visualizer) return; // fully ready
-
-        try {
-            if (!this.audioContext) {
-                this.audioContext = new (window.AudioContext || window.webkitAudioContext)();
-            }
-            if (!this.synth) {
-                this.synth = new HarmoniumSynth(this.audioContext);
-                this.synth.setVolume(this.dom.volumeSlider.value / 100);
-
-                // Sync initial reed stops & coupler with UI knobs
-                if (this.dom.stopBass)   this.synth.setStop('bass',   this.dom.stopBass.classList.contains('active'));
-                if (this.dom.stopMale)   this.synth.setStop('male',   this.dom.stopMale.classList.contains('active'));
-                if (this.dom.stopFemale) this.synth.setStop('female', this.dom.stopFemale.classList.contains('active'));
-                if (this.dom.couplerKnob) this.synth.setCoupler(this.dom.couplerKnob.classList.contains('active'));
-                this.synth.setTranspose(this.transposeSemitones);
-            }
-            if (!this.visualizer) {
-                this.visualizer = new Visualizer(this.dom.waveformCanvas, this.dom.spectrumCanvas);
-                // Feed harmonium synth output into visualizer so it animates during manual play too
-                if (this.synth && this.synth.analyser) {
-                    this.visualizer.start(this.synth.analyser);
-                }
-            }
-        } catch (err) {
-            // Reset so next attempt retries clean
-            this.audioContext = null;
-            this.synth = null;
-            this.visualizer = null;
-            console.error('Audio init error:', err);
-            throw err;
-        }
-    }
-
-    async _toggleListening() {
-        await this._initAudio();
-
-        if (this.audioContext.state === 'suspended') {
-            await this.audioContext.resume();
-        }
-
-        if (this.isListening) {
-            this._stopListening();
-        } else {
-            await this._startListening();
-        }
-    }
-
-    async _startListening() {
-        try {
-            if (this.mode === 'auto') {
-                this.mediaStream = await navigator.mediaDevices.getUserMedia({
-                    audio: {
-                        echoCancellation: false,
-                        noiseSuppression: false,
-                        autoGainControl: false
-                    }
-                });
-
-                const source = this.audioContext.createMediaStreamSource(this.mediaStream);
-
-                this.analyser = this.audioContext.createAnalyser();
-                this.analyser.fftSize = 2048;
-                this.analyser.smoothingTimeConstant = 0.7;
-                source.connect(this.analyser);
-
-                // Show mic waveform in visualizer
-                if (this.visualizer) this.visualizer.start(this.analyser);
-
-                this.pitchDetector = new AIPitchDetector(
-                    this.audioContext,
-                    this.analyser,
-                    () => {
-                        this.isListening = true;
-                        this.dom.startBtn.classList.add('active');
-                        this.dom.startBtnLabel.textContent = 'Stop Listening';
-                        this.dom.startBtn.querySelector('.btn-icon').textContent = '⏹';
-                        this.dom.modeBadge.classList.add('listening');
-                        this.dom.bellows.classList.add('breathing');
-                    },
-                    (frequency) => this._onPitchDetected(frequency)
-                );
-                if (this.dom.sensitivitySlider) {
-                    this.pitchDetector.setSensitivity(this.dom.sensitivitySlider.value / 100);
-                }
-            } else {
-                // Manual mode — just open audio engine & show synth visualizer
-                this.isListening = true;
-                this.dom.startBtn.classList.add('active');
-                this.dom.startBtnLabel.textContent = 'Stop Playing';
-                this.dom.startBtn.querySelector('.btn-icon').textContent = '⏹';
-                this.dom.modeBadge.classList.add('listening');
-                this.dom.bellows.classList.add('breathing');
-                if (this.visualizer && this.synth && this.synth.analyser) {
-                    this.visualizer.start(this.synth.analyser);
-                }
-            }
-        } catch (err) {
-            console.error('Start Listening Error:', err);
-            alert('माइक शुरू नहीं हो सका:\n' + (err.message || err));
-        }
-    }
-
-    _stopListening() {
-        this.isListening = false;
-
-        if (this.pitchDetector) {
-            this.pitchDetector.stop();
-            this.pitchDetector = null;
-        }
-
-        if (this.mediaStream) {
-            this.mediaStream.getTracks().forEach((t) => t.stop());
-            this.mediaStream = null;
-        }
-
-        if (this.synth) this.synth.allNotesOff();
-
-        // After stopping mic, plug visualizer back into synth output
-        if (this.visualizer && this.synth && this.synth.analyser) {
-            this.visualizer.start(this.synth.analyser);
-        } else if (this.visualizer) {
-            this.visualizer.stop();
-        }
-
-        this.dom.startBtn.classList.remove('active');
-        this.dom.startBtnLabel.textContent = this.mode === 'auto' ? 'Start Listening' : 'Start Playing';
-        this.dom.startBtn.querySelector('.btn-icon').textContent = '▶';
-        this.dom.modeBadge.classList.remove('listening');
-        this.dom.bellows.classList.remove('breathing');
-
-        this.keyElements.forEach((el) => el.classList.remove('active', 'detected'));
-        this.dom.detectedNote.textContent = '—';
-        this.dom.detectedSargam.textContent = 'Gaao...';
-        this.dom.detectedFreq.textContent = '';
-        this.dom.confidenceFill.style.width = '0%';
-    }
-
-    _onPitchDetected(rawFrequency) {
-        if (!this.isListening || this.mode !== 'auto') return;
-
-        const frequency = this.pitchSmoother.process(rawFrequency);
-
-        if (frequency && frequency > 0) {
-            const noteInfo = this.noteMapper.frequencyToNote(frequency);
-
-            if (noteInfo) {
-                // Determine mapped keyboard key
-                let mappedMidi = noteInfo.midi;
-                const minMidi = midiNoteNumber(START_OCTAVE, 0); // 48 (C3)
-                const maxMidi = midiNoteNumber(START_OCTAVE + NUM_OCTAVES, 0); // 84 (C6)
-
-                while (mappedMidi < minMidi) mappedMidi += 12;
-                while (mappedMidi > maxMidi) mappedMidi -= 12;
-
-                const noteIndex = mappedMidi % 12;
-                const octave = Math.floor(mappedMidi / 12) - 1;
-                const noteId = `${NOTE_NAMES[noteIndex]}${octave}`;
-                const keyFreq = noteFrequency(mappedMidi);
-
-                this.dom.detectedNote.textContent = `${NOTE_NAMES[noteIndex]}${octave}`;
-                this.dom.detectedSargam.textContent = `${noteInfo.sargam} (${noteInfo.sargamHindi})`;
-                this.dom.detectedFreq.textContent = `${frequency.toFixed(1)} Hz`;
-                this.dom.confidenceFill.style.width = `100%`;
-
-                // Play tuned harmonium reed pitch matching the key!
-                this.synth.playMonophonic(keyFreq, noteId);
-                this._pumpBellowsAir(0.9);
-
-                if (this.lastDetectedNote !== noteId) {
-                    if (this.lastDetectedNote) {
-                        const prevEl = this.keyElements.get(this.lastDetectedNote);
-                        if (prevEl) prevEl.classList.remove('detected');
-                    }
-
-                    const keyEl = this.keyElements.get(noteId);
-                    if (keyEl) keyEl.classList.add('detected');
-
-                    this.lastDetectedNote = noteId;
-                }
-                this.detectionCooldown = 0;
-            }
-        } else {
-            this.detectionCooldown++;
-            if (this.detectionCooldown > 8) {
-                if (this.lastDetectedNote) {
-                    this.synth.stopMonophonic();
-                    const prevEl = this.keyElements.get(this.lastDetectedNote);
-                    if (prevEl) prevEl.classList.remove('detected');
-                    this.lastDetectedNote = null;
-                }
-                this.dom.detectedNote.textContent = '—';
-                this.dom.detectedSargam.textContent = 'Gaao...';
-                this.dom.detectedFreq.textContent = '';
-                this.dom.confidenceFill.style.width = '0%';
-            }
-        }
-    }
-
-    _stopAutoDetect() {
-        if (this.pitchDetector) {
-            this.pitchDetector.stop();
-            this.pitchDetector = null;
-        }
-    }
-
-    async _manualNoteOn(keyEl) {
-        if (!this.audioContext) await this._initAudio();
-        if (this.audioContext && this.audioContext.state === 'suspended') {
-            await this.audioContext.resume();
-        }
-
-        const noteId = keyEl.dataset.note;
-        const freq = parseFloat(keyEl.dataset.freq);
-
-        keyEl.classList.add('active');
-        this._pumpBellowsAir(1.0);
-
-        if (this.synth) {
-            this.synth.noteOn(freq, noteId);
-        }
-    }
-
-    _manualNoteOff(keyEl) {
-        const noteId = keyEl.dataset.note;
-        keyEl.classList.remove('active');
-
-        if (this.synth) {
-            this.synth.noteOff(noteId);
-        }
-
-        let anyActive = false;
-        this.keyElements.forEach((el) => {
-            if (el.classList.contains('active')) anyActive = true;
-        });
-        if (!anyActive && this.mode === 'manual' && !this.isListening) {
-            this.dom.bellows.classList.remove('breathing');
-        }
-    }
-
-    _updateModeUI() {
-        this.dom.modeToggle.querySelectorAll('.toggle-btn').forEach((btn) => {
-            btn.classList.toggle('active', btn.dataset.mode === this.mode);
-        });
-
-        this.dom.modeLabel.textContent = this.mode === 'auto' ? 'Auto Detect Mode' : 'Manual Mode';
-        this.dom.detectionDisplay.classList.toggle('visible', this.mode === 'auto');
-
-        if (!this.isListening) {
-            this.dom.startBtnLabel.textContent = this.mode === 'auto' ? 'Start Listening' : 'Start Playing';
-        }
-
-        if (this.mode === 'manual' && this.isListening) {
-            this._stopAutoDetect();
-            if (this.synth) this.synth.allNotesOff();
-            this.keyElements.forEach((el) => el.classList.remove('detected'));
-        }
-    }
+function autoOff() {
+  if (autoKey != null) key(autoKey).classList.remove('ai')
+  autoKey = null
+  release('live', 0.042)
 }
+function cancel() {
+  if (!playing) return
+  clearTimeout(playing.timer)
+  for (const [id, n] of playing.keys) {
+    release(id, 0.028)
+    key(n).classList.remove('ai')
+  }
+  playing = null
+  status()
+}
+function replay(notes, times = 1, reply = false) {
+  if (!notes.length) return
+  audio()
+  cancel()
+  player.release()
+  const events = []
+  const start = notes[0].t
+  const duration = Math.max(...notes.map((x) => x.t + x.d)) - start + 0.24
+  for (let r = 0; r < times; r++)
+    notes.forEach((x, i) => {
+      const t = x.t - start + r * duration,
+        id = 'play-' + r + '-' + i
+      events.push({ t, x, id }, { t: t + x.d, id, x, off: true })
+    })
+  events.sort((a, b) => a.t - b.t)
+  const run = (playing = { reply, keys: new Map() })
+  const origin = now()
+  function tick() {
+    if (playing !== run) return
+    const elapsed = now() - origin
+    while (events.length && events[0].t <= elapsed + 0.003) {
+      const { x, id, off } = events.shift(),
+        n = fold(x.n)
+      if (off) {
+        release(id)
+        run.keys.delete(id)
+        key(n).classList.remove('ai')
+      } else if (!reply || !down.size) {
+        sound(n, id, x.v * (reply ? 0.72 : 1))
+        run.keys.set(id, n)
+        key(n).classList.add('ai')
+      }
+    }
+    if (events.length) run.timer = setTimeout(tick, Math.max(4, (events[0].t - elapsed) * 1000))
+    else cancel()
+  }
+  status()
+  tick()
+}
+function config() {
+  return {
+    mode: val('mode'),
+    tuning: num('tune'),
+    threshold: num('threshold') / 100,
+    correct: $('correct').checked,
+    gate: gate(),
+    level: $('level').selectedIndex,
+    sa: num('sa'),
+    pause: num('pause') / 1000,
+    part: val('part'),
+    repeats: num('repeats'),
+    minNotes: num('minimum'),
+    override: !!(
+      down.size ||
+      sustained.size ||
+      now() < overrideUntil ||
+      (playing && !playing.reply) ||
+      profile.stage
+    ),
+  }
+}
+function status() {
+  const live = !!input?.source
+  $('status').classList.toggle('live', live)
+  $('status').textContent = playing
+    ? tr('Playing phrase', 'धुन जारी')
+    : live
+      ? tr('Listening', 'सुन रहा है')
+      : input
+        ? tr('Connecting…', 'जुड़ रहा है')
+        : tr('Mic off', 'माइक बंद')
+  $('micText').textContent = input
+    ? tr('Stop mic', 'माइक बंद करें')
+    : val('mode') === 'manual'
+      ? tr('Stop sound', 'ध्वनि रोकें')
+      : tr('Enable mic', 'माइक चालू करें')
+  $('mic').classList.toggle('active', !!input)
+}
+function clearMeters() {
+  for (const id of ['note', 'pitch', 'confidence', 'tempo', 'delay']) $(id).textContent = '—'
+  $('swara').textContent = ''
+  $('meter').value = 0
+}
+function frame(f) {
+  if (!input || f.queue > 150) {
+    player.release()
+    if (playing?.reply) cancel()
+    return
+  }
+  if (calibration) return calibrate(f)
+  const c = config()
+  if (!c.override && player.next?.next === 'end' && player.next.confidence >= 0.8)
+    c.pause = Math.max(0.28, c.pause * 0.88)
+  const x = player.frame(f, c, profile.model)
+  if (x && x.confidence > 0.92 && $('autoSa').checked && player.memory.recent.length >= 8) {
+    const root = tonic(player.memory.recent)
+    if (root != null) {
+      changeSa(root)
+      $('autoSa').checked = false
+      notice('Sa · ' + name(root))
+    }
+  }
+  if (beat && f.time - beat.at > 3) {
+    beat = null
+    updateRhythm()
+  }
+  if (f.time - lastPaint < 0.055) return
+  lastPaint = f.time
+  const m = player.memory
+  const detected = f.hz ? midi(f.hz, c.tuning) : null,
+    n = x?.n ?? (detected ? Math.round(detected) : null)
+  $('note').textContent = n == null ? '—' : name(n)
+  $('swara').textContent = n == null ? '' : swara(n)
+  $('pitch').textContent = f.hz ? f.hz.toFixed(1) : '—'
+  $('confidence').textContent = Math.round(f.confidence * 100) + '%'
+  $('meter').value = f.confidence
+  $('tempo').textContent = beat?.bpm ?? '—'
+  const buffers = (ctx.baseLatency || 0) + (ctx.outputLatency || 0) + (input.settings.latency || 0)
+  $('delay').textContent = Math.round(f.window + (f.queue || 0) + 1000 * buffers)
+  const cents = n == null ? '—' : Math.round((detected - n) * 100) + '¢'
+  $('diag').textContent = [
+    input.node ? 'AudioWorklet' : 'Analyser fallback',
+    'Tuner ' + cents,
+    'Window ' + f.window.toFixed(1) + ' ms',
+    'Queue ' + (f.queue == null ? 'unavailable' : f.queue.toFixed(1) + ' ms'),
+    'Reported buffers ' + Math.round(buffers * 1000) + ' ms',
+    'AEC ' + (input.settings.echoCancellation ?? 'unknown'),
+  ].join(' · ')
+  const next = player.next
+  const allowed = RAAG_NOTES[val('raag')]
+  const compatible = !allowed || next?.next === 'end' || allowed.includes(pc(next?.next - c.sa))
+  const hint =
+    compatible && next?.confidence >= 0.75
+      ? (next.next === 'end' ? 'End' : swara(next.next)) +
+        ' ' +
+        Math.round(next.confidence * 100) +
+        '% model confidence'
+      : ''
+  $('guide').textContent = [
+    m.style,
+    contour(m.notes, c.sa, val('raag')),
+    hint,
+    m.notes
+      .slice(-14)
+      .map((x) => swara(x.n))
+      .join(' '),
+  ]
+    .filter(Boolean)
+    .join(' · ')
+}
+async function devices() {
+  if (!navigator.mediaDevices?.enumerateDevices) return
+  const all = await navigator.mediaDevices.enumerateDevices()
+  const prev = val('device')
+  $('device').length = 1
+  for (const d of all)
+    if (d.kind === 'audioinput' && d.deviceId && d.deviceId !== 'default')
+      $('device').add(new Option(d.label || 'Input ' + $('device').length, d.deviceId))
+  if (Array.from($('device').options).some((o) => o.value === prev)) $('device').value = prev
+}
+async function start(attempt = 0) {
+  audio()
+  clearTimeout(retry)
+  const source = (input = new Input(ctx, frame, () => {
+    if (input !== source) return
+    stop()
+    notice('Input disconnected · reconnecting')
+    $('device').value = ''
+    retry = setTimeout(() => start(1), 750)
+  }))
+  status()
+  try {
+    await source.start({
+      device: val('device'),
+      phones: $('phones').checked,
+      noise: $('noise').checked,
+      gate: gate(),
+      eco: $('eco').checked,
+    })
+    if (source !== input) return
+    status()
+    devices().catch(() => {})
+  } catch (e) {
+    if (source !== input) return
+    stop()
+    if (attempt && attempt < 4 && e.name !== 'NotAllowedError')
+      retry = setTimeout(() => start(attempt + 1), 1500)
+    else notice('Microphone · ' + e.message, 7000)
+  }
+}
+function stop() {
+  clearTimeout(retry)
+  if (stopRecording && $('voice').checked) finishRecording()
+  input?.stop()
+  input = null
+  beat = calibration = null
+  if (synth?.activeDrones.has('bhajan')) synth.toggleDrone('bhajan')
+  player.stop()
+  clearMeters()
+  updateRhythm()
+  status()
+  $('diag').textContent = ''
+  $('guide').textContent = ''
+}
+function calibrate(f) {
+  const s = calibration,
+    t = f.time - s.start
+  if (t < 1.5) s.noise.push(f.rms)
+  else if (t < 4.8) {
+    if (!s.prompted) {
+      s.prompted = true
+      notice(tr('Sing a steady Sa', 'सा गाएँ'), 3200)
+    }
+    if (t > 2 && f.confidence > 0.9) s.notes.push(midi(f.hz, num('tune')))
+  } else {
+    noiseFloor = Math.min(
+      0.09,
+      2.5 * (s.noise.sort((a, b) => a - b)[Math.floor(0.9 * s.noise.length)] || 0),
+    )
+    input.configure(gate(), $('eco').checked)
+    const median = s.notes.sort((a, b) => a - b)[s.notes.length >> 1]
+    const ok =
+      s.notes.length > 18 &&
+      s.notes.filter((x) => Math.abs(x - median) < 0.4).length > s.notes.length * 0.7
+    if (ok) {
+      changeSa(Math.round(median))
+      $('autoSa').checked = false
+    }
+    notice(ok ? 'Calibrated · Sa ' + name(num('sa')) : 'Noise set · no stable Sa, try again')
+    calibration = null
+  }
+}
+function changeSa(n) {
+  while (n > 72) n -= 12
+  while (n < 36) n += 12
+  $('sa').value = n
+  labels()
+  tuneDrones()
+  renderHistory()
+  practice.show()
+}
+function tuneDrones() {
+  if (!synth) return
+  for (const [i, id] of [...drones, 'bhajan'].entries()) {
+    const on = id === 'bhajan' ? synth.activeDrones.has(id) : pressed(id)
+    if (synth.activeDrones.has(id)) synth.toggleDrone(id)
+    if (on) synth.toggleDrone(id, pitch(num('sa') + [0, 7, 5, 0][i] + trans))
+  }
+  if (pressed('tan')) tanpura()
+}
+function tanpura() {
+  if (!pressed('tan')) return synth?.stopTanpura()
+  const n = val('root') === 'sa' ? 60 + pc(num('sa') + trans) : num('root')
+  synth.startTanpura(pitch(n), val('pair'), num('tanVol') / 100)
+}
+function updateRhythm() {
+  const bpm = $('sync').checked ? beat?.bpm : num('bpm')
+  $('beat').textContent = pressed('run') && !bpm ? 'Waiting for pulse' : ''
+  rhythm?.update({
+    running: pressed('run'),
+    taal: val('taal'),
+    bpm,
+    tracks: Object.fromEntries(
+      tracks.map((id) => [
+        id,
+        { on: pressed(id), volume: num(id + 'Vol') / 100, speed: num(id + 'Speed') },
+      ]),
+    ),
+  })
+}
+function sync() {
+  $('volVal').textContent = val('vol') + '%'
+  $('trans').textContent = (trans > 0 ? '+' : '') + trans
+  input?.configure(gate(), $('eco').checked)
+  if (!synth) return
+  if (val('tone') === 'acoustic' && !synth.ready)
+    synth.loadSamples().then((ok) => {
+      if (!ok) {
+        $('tone').value = 'studio'
+        synth.profile = 'studio'
+        notice('Sample unavailable · using modeled reeds')
+      }
+    })
+  synth.profile = val('tone')
+  synth.spread = num('spread')
+  synth.setVolume(num('vol') / 100)
+  synth.setTranspose(trans)
+  synth.setBellowsPressure(num('air') / 100)
+  synth.setCoupler(pressed('coupler'))
+  for (const id of ['bass', 'male', 'female']) synth.setStop(id, pressed(id))
+  synth.reverbGain.gain.setTargetAtTime(num('room') / 100, now(), 0.03)
+  synth.setTanpuraVolume(num('tanVol') / 100)
+}
+function changeMode() {
+  const mode = val('mode')
+  player.stop()
+  practice.stop()
+  profile.cancel()
+  if (mode === 'manual') stop()
+  if (synth?.activeDrones.has('bhajan')) synth.toggleDrone('bhajan')
+  $('level').selectedIndex = {
+    live: 0,
+    pro: 2,
+    ramayan: 4,
+    bhajan: 1,
+    classical: 1,
+    learn: 0,
+    manual: 0,
+  }[mode]
+  $('part').value = mode === 'bhajan' ? 'half' : 'full'
+  if (mode === 'learn') panel('practice')
+  if (mode !== 'classical' && val('raag') !== 'none') $('raag').value = 'none'
+  if (mode === 'classical') {
+    panel('sound')
+    if (val('raag') === 'none') $('raag').value = 'yaman'
+  }
+  labels()
+  status()
+}
+function manualOn(id, n, v = 0.82) {
+  if (down.has(id) || n < 48 || n > 84) return
+  audio()
+  cancel()
+  player.release()
+  clearTimeout(manualTimer)
+  if (sustained.has(id)) {
+    release(id)
+    sustained.delete(id)
+  }
+  const x = { n, t: now(), v, confidence: 1 }
+  down.set(id, x)
+  sound(n, id, v)
+  key(n).classList.add('on')
+  practice.input({ n, pitch: n, time: x.t })
+  if (!input) {
+    $('note').textContent = name(n)
+    $('swara').textContent = swara(n)
+    $('pitch').textContent = pitch(n + trans + 12 * num('oct')).toFixed(1)
+  }
+  // Only an intentional single-key override of a voiced note is a correction.
+  if (input && profile.model && !profile.stage && player.memory.current && down.size === 1) {
+    const current = player.memory.current
+    if (current.confidence >= 0.9 && Math.abs(n - current.n) <= 12) current.override = n
+  }
+}
+function manualOff(id) {
+  const x = down.get(id)
+  if (!x) return
+  x.d = Math.max(0.035, now() - x.t)
+  down.delete(id)
+  if (pressed('sustain')) sustained.add(id)
+  else release(id, 0.085)
+  if (!Array.from(down.values()).some((y) => y.n === x.n)) key(x.n).classList.remove('on')
+  overrideUntil = now() + 0.095
+  if (!profile.stage) {
+    manual.push(x)
+    if (manual.length >= 96) flushManual()
+  }
+  profile.add(x, true)
+  if (!down.size) {
+    if (!input) clearMeters()
+    manualTimer = setTimeout(flushManual, num('pause'))
+  }
+}
+function flushManual() {
+  clearTimeout(manualTimer)
+  if (!manual.length) return
+  const notes = manual.sort((a, b) => a.t - b.t).slice(-96)
+  remember({ mode: 'manual', notes, sa: num('sa'), bpm: pulse(notes.map((x) => x.t))?.bpm })
+  manual = []
+}
+function lift() {
+  for (const id of sustained) release(id, 0.1)
+  sustained.clear()
+  set('sustain', false)
+}
+function panic() {
+  stop()
+  for (const id of down.keys()) manualOff(id)
+  lift()
+  flushManual()
+  synth?.allNotesOff()
+  synth?.stopAllDrones()
+  synth?.stopTanpura()
+  for (const id of [...drones, 'run', 'tan']) set(id, false)
+  updateRhythm()
+  practice.stop()
+  profile.cancel()
+  if (stopRecording) finishRecording()
+  for (const a of document.querySelectorAll('audio')) a.pause()
+}
+function remember(line) {
+  const t = line.notes[0].t
+  line.notes = line.notes.map((x) => ({ ...x, t: x.t - t }))
+  history.unshift(line)
+  history.length = Math.min(32, history.length)
+  renderHistory()
+}
+function renderHistory() {
+  const box = $('history')
+  box.replaceChildren()
+  if (!history.length)
+    el(
+      'p',
+      tr(
+        'Sing or play a line, then pause to see its Sargam here.',
+        'गाएँ या बजाएँ और कुछ देर रुकें। यहाँ सरगम दिखाई देगी।',
+      ),
+      box,
+    )
+  for (const line of history) {
+    const row = el('div', null, box)
+    row.className = 'row'
+    const caption = el('div', null, row)
+    caption.className = 'line'
+    caption.textContent = line.notes.map((x) => swara(x.n)).join('  ')
+    el(
+      'small',
+      [
+        line.mode,
+        line.known ? 'Recognized' : '',
+        line.bpm ? line.bpm + ' BPM' : '',
+        line.sa != null ? 'Sa ' + name(line.sa) : '',
+      ]
+        .filter(Boolean)
+        .join(' · '),
+      caption,
+    )
+    const btn = (text, fn) => {
+      el('button', text, row).onclick = fn
+    }
+    btn(tr('Replay', 'सुनें'), () => replay(line.notes))
+    btn('MIDI', () => download(midiFile(line.notes), 'phrase.mid'))
+    if (pressed('learn') && line.notes.length >= 2) {
+      btn('Correct', () => {
+        const s = prompt(
+          'Correct MIDI notes (C4 = 60), separated by spaces',
+          line.notes.map((x) => x.n).join(' '),
+        )
+        if (!s) return
+        const notes = s.trim().split(/\s+/).map(Number)
+        if (
+          notes.length !== line.notes.length ||
+          notes.some((n) => !Number.isInteger(n) || n < 38 || n > 81)
+        )
+          return notice('Check length and range (38–81)')
+        const corrected = line.notes.map((x, i) => ({ ...x, n: notes[i] }))
+        profile.learn({
+          mode: line.mode,
+          sa: line.sa,
+          notes: corrected,
+          verified: true,
+          replaces: line.notes,
+        })
+        line.notes = corrected
+        line.playback = null
+        renderHistory()
+      })
+      if (line.playback)
+        for (const reject of [false, true])
+          btn(reject ? 'Reject fill' : 'Accept fill', () => {
+            profile.learn({
+              notes: line.notes,
+              mode: line.mode,
+              sa: line.sa,
+              reject,
+              answer: reject ? null : line.playback,
+              verified: true,
+            })
+            line.playback = null
+            renderHistory()
+          })
+    }
+  }
+}
+function finishRecording() {
+  if (typeof stopRecording !== 'function') return
+  stopRecording()
+  stopRecording = null
+  clearInterval(recordTimer)
+  $('record').textContent = tr('Record', 'रिकॉर्ड करें')
+  $('voice').disabled = false
+  for (const id of ['recordTab', 'record']) $(id).classList.remove('hot')
+}
+async function startRecording() {
+  if (stopRecording) return finishRecording()
+  if ($('voice').checked && !input?.source) return notice('Enable the microphone first')
+  audio()
+  const mic = $('voice').checked ? input.source : null
+  $('record').disabled = true
+  try {
+    stopRecording = await record(ctx, synth.limiter, mic, (instrument, vocal) => {
+      const box = $('takes')
+      for (const a of box.querySelectorAll('audio')) URL.revokeObjectURL(a.src)
+      box.replaceChildren()
+      for (const [label, blob] of [
+        ['Instrument', instrument],
+        ['Voice', vocal],
+      ])
+        if (blob) {
+          const row = el('div', null, box)
+          row.className = 'row'
+          const a = el('audio', null, row)
+          a.controls = true
+          a.src = URL.createObjectURL(blob)
+          const link = el('a', label + ' WAV', row)
+          link.href = a.src
+          link.download = label + '.wav'
+        }
+    })
+    recordStart = now()
+    $('voice').disabled = true
+    $('record').textContent = tr('Stop', 'रोकें')
+    for (const id of ['recordTab', 'record']) $(id).classList.add('hot')
+    recordTimer = setInterval(() => {
+      $('elapsed').textContent = Math.floor(now() - recordStart) + ' s'
+      if (now() - recordStart >= 600) finishRecording()
+    }, 250)
+  } catch (e) {
+    notice('Recording requires AudioWorklet · ' + e.message)
+  } finally {
+    $('record').disabled = false
+  }
+}
+$('record').onclick = startRecording
+$('midi').onclick = async () => {
+  audio()
+  try {
+    const access = await navigator.requestMIDIAccess()
+    const connect = () => {
+      $('midi').classList.toggle('connected', access.inputs.size > 0)
+      for (const port of access.inputs.values())
+        port.onmidimessage = ({ data: [cmd, n, v] }) => {
+          const id = 'midi-' + port.id + '-' + (cmd & 15) + '-' + n
+          if ((cmd & 240) === 144 && v) manualOn(id, n, v / 127)
+          if ((cmd & 240) === 128 || ((cmd & 240) === 144 && !v)) manualOff(id)
+          if ((cmd & 240) === 176 && n === 64) {
+            if (v >= 64) set('sustain', true)
+            else lift()
+          }
+        }
+    }
+    access.onstatechange = (e) => {
+      if (e.port.state === 'disconnected')
+        for (const id of down.keys()) if (id.startsWith('midi-' + e.port.id + '-')) manualOff(id)
+      connect()
+    }
+    connect()
+    notice(access.inputs.size + ' MIDI inputs')
+  } catch (e) {
+    notice('MIDI unavailable · ' + e.message)
+  }
+}
+const pointers = new Set()
+function pointer(e) {
+  const id = 'point' + e.pointerId
+  const n = Number(document.elementFromPoint(e.clientX, e.clientY)?.closest('.key')?.dataset.n)
+  if (down.get(id)?.n !== n) {
+    manualOff(id)
+    if (n) manualOn(id, n)
+  }
+}
+$('keyboard').onpointerdown = (e) => {
+  e.preventDefault()
+  pointers.add(e.pointerId)
+  $('keyboard').setPointerCapture(e.pointerId)
+  pointer(e)
+}
+$('keyboard').onpointermove = (e) => {
+  if (pointers.has(e.pointerId)) pointer(e)
+}
+$('keyboard').onlostpointercapture = (e) => {
+  pointers.delete(e.pointerId)
+  manualOff('point' + e.pointerId)
+}
+$('keyboard').onclick = (e) => {
+  const n = Number(e.target.closest('.key')?.dataset.n)
+  if (e.detail === 0 && n) {
+    manualOn('access' + n, n)
+    setTimeout(() => manualOff('access' + n), 400)
+  }
+}
+window.addEventListener('keydown', (e) => {
+  if (e.repeat || e.ctrlKey || e.altKey || e.metaKey) return
+  if (e.key === 'Escape') return panic()
+  if (e.target.matches('input,select,textarea,audio')) return
+  const k = e.key.toLowerCase()
+  if (k === ' ' && !e.target.matches('button')) {
+    e.preventDefault()
+    $('mic').click()
+  }
+  if (k.charCodeAt(0) === 96) $('coupler').click()
+  if (Object.hasOwn(KEY_MAP, k)) {
+    e.preventDefault()
+    manualOn(e.code, 60 + KEY_MAP[k])
+  }
+})
+window.addEventListener('keyup', (e) => manualOff(e.code))
+window.addEventListener('blur', () => {
+  for (const id of down.keys()) manualOff(id)
+  lift()
+})
+window.addEventListener('pagehide', panic)
+$('mic').onclick = () => (val('mode') === 'manual' ? panic() : input ? stop() : start())
+$('mode').onchange = changeMode
+$('sa').onchange = () => {
+  $('autoSa').checked = false
+  changeSa(num('sa'))
+}
+$('labels').onchange = labels
+$('raag').onchange = () => {
+  labels()
+  const a = RAAG_NOTES[val('raag')]
+  $('guide').textContent = a ? a.map((x) => swara(x + num('sa'))).join(' · ') : ''
+}
+$('lang').onclick = () => {
+  language()
+  status()
+  renderHistory()
+  profile.render()
+  practice.show()
+}
+$('recordTab').onclick = () => panel('recording', true)
+$('settings').onclick = () => {
+  panel('prefs', true)
+  devices().catch(() => {})
+}
+for (const id of [
+  'sustain',
+  'coupler',
+  'bass',
+  'male',
+  'female',
+  ...drones,
+  'tan',
+  'run',
+  ...tracks,
+])
+  $(id).onclick = () => {
+    audio()
+    if (id === 'sustain' && pressed(id)) return lift()
+    toggle(id)
+    if (drones.includes(id)) tuneDrones()
+    else if (id === 'tan') tanpura()
+    else if (tracks.includes(id) || id === 'run') updateRhythm()
+    else sync()
+  }
+for (const id of ['plus', 'minus'])
+  $(id).onclick = () => {
+    trans = Math.max(-12, Math.min(12, trans + (id === 'plus' ? 1 : -1)))
+    sync()
+    tuneDrones()
+  }
+for (const id of ['pair', 'root']) $(id).onchange = tanpura
+for (const id of ['device', 'phones', 'noise'])
+  $(id).onchange = () => {
+    noiseFloor = 0
+    if (input) {
+      stop()
+      start()
+    }
+  }
+$('calibrate').onclick = () => {
+  if (!input?.source) return notice('Enable the microphone first')
+  player.stop()
+  calibration = { start: now(), noise: [], notes: [] }
+  notice(tr('Stay quiet for 1.5 seconds', 'डेढ़ सेकंड शांत रहें'), 1500)
+}
+$('rhythm').oninput = updateRhythm
+$('storePreset').onclick = () => {
+  try {
+    localStorage.harmoniumTone = JSON.stringify(snapshot())
+    notice('Preset saved')
+  } catch {
+    notice('Storage unavailable')
+  }
+}
+$('recallPreset').onclick = () => {
+  try {
+    apply(JSON.parse(localStorage.harmoniumTone))
+    sync()
+    tuneDrones()
+    notice('Preset applied')
+  } catch {
+    notice('No preset saved')
+  }
+}
+document.addEventListener('input', (e) => {
+  if (e.target.id === 'sens') noiseFloor = 0
+  if (e.target.matches('input,select') && e.target.id !== 'scrollKeys') sync()
+})
+document.addEventListener('change', (e) => {
+  if (e.target.matches('input[type=number]')) e.target.value = num(e.target.id)
+  if (e.target.matches('#tone,#tune')) tuneDrones()
+  if (e.target.closest('#sound,.extras,.controls')) profile.savePrefs()
+})
+// A profile boundary must not collect notes from before consent.
+function resetPhrase() {
+  player.stop()
+  beat = null
+  updateRhythm()
+  renderHistory()
+}
+$('learn').addEventListener('click', resetPhrase)
+$('singer').addEventListener('input', resetPhrase)
+$('delete').addEventListener('click', resetPhrase)
+$('reset').addEventListener('click', resetPhrase)
 
-// ---- Initialize Application ----
-document.addEventListener('DOMContentLoaded', () => {
-    window.harmoniumApp = new HarmoniumApp();
-});
+$('save').onclick = () => {
+  flushManual()
+  download(
+    new Blob(
+      [JSON.stringify({ history, sa: num('sa'), mode: val('mode'), settings: snapshot() })],
+      { type: 'application/json' },
+    ),
+    'harmonium-session.json',
+  )
+}
+$('load').onclick = () => $('sessionFile').click()
+$('sessionFile').onchange = async (e) => {
+  const f = e.target.files[0]
+  e.target.value = ''
+  if (!f) return
+  try {
+    if (f.size > 3000000) throw Error()
+    const data = JSON.parse(await f.text())
+    if (
+      !Number.isInteger(data.sa) ||
+      data.sa < 36 ||
+      data.sa > 72 ||
+      !Array.from($('mode').options).some((o) => o.value === data.mode) ||
+      !Array.isArray(data.history) ||
+      data.history.length > 32
+    )
+      throw Error()
+    for (const line of data.history) {
+      if (
+        !Array.isArray(line.notes) ||
+        !line.notes.length ||
+        line.notes.length > 96 ||
+        line.notes.some(
+          (x) =>
+            !Number.isInteger(x.n) ||
+            x.n < 24 ||
+            x.n > 96 ||
+            ![x.t, x.d, x.v].every(Number.isFinite) ||
+            x.t < 0 ||
+            x.t > 3600 ||
+            x.d <= 0 ||
+            x.d > 600 ||
+            x.v < 0 ||
+            x.v > 1,
+        )
+      )
+        throw Error()
+      line.playback = null
+    }
+    panic()
+    history = data.history
+    $('mode').value = data.mode
+    changeMode()
+    apply(data.settings)
+    changeSa(data.sa)
+    sync()
+  } catch {
+    notice('Invalid session')
+  }
+}
+sync()
+status()
+renderHistory()
+scope(() => input?.analyser || synth?.analyser)
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(console.warn)
