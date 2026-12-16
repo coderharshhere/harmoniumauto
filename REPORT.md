@@ -1,6 +1,30 @@
 # Harmonium engineering and verification report
 
-## Review scope
+## 2.1 follow-up on live voice and devotional modes
+
+The follow-up branch `fix/expressive-live-follow` starts at the merged 2.0 release `8b72bab`. The changes below were checked in headless Chromium on Linux. Run `python3 tests/devotional.py` alongside the earlier test commands. The original 2.0 report follows for comparison.
+
+### Reproducing the failures
+
+The browser fixture uses four harmonically rich, amplitude-shaped notes with 27-cent pitch variation. The two speaker cases return 48% of the rendered mix to the microphone with an 83 ms delay. These are artificial stress cases with known ground truth. The app does not inject any test audio into a real microphone.
+
+| Case | Merged 2.0 behavior | Fix under test |
+| --- | --- | --- |
+| Quiet Ramayan line | No complete line or reply | Captured Sa Ga Pa Re and played the whole line |
+| Ramayan with delayed speaker bleed | Logged an extra Re and interrupted its reply after 139 ms | Captured the four notes once and completed the reply |
+| Bhajan with delayed speaker bleed | Stuck on C4 with no reply | Played the latter half and returned to listening |
+
+The new gate admits quieter notes, relaxes slightly while holding them and rejects strongly correlated delayed copies of the speaker mix in the AudioWorklet. This additional check operates in speaker mode. Headphones mode bypasses it and browser echo cancellation. Reflections, a quiet voice at the same pitch as a loud instrument, or Bluetooth delays outside the approximately 260 ms search window may defeat the guard. Use wired headphones in difficult rooms.
+
+### Sound and timing
+
+Removed the fixed 4 Hz modulation and automatic key-click sound. Adjacent steps can now change pitch on an already vibrating reed. Larger leaps crossfade and recorded phrases retain up to 24 volume points per note. Low and high notes retain their sung register in audio even where the keyboard highlight wraps to a visible octave. A new softness control adjusts rise, transition and release. The automatic Bhajan drone is quieter, can be switched off, and releases at the phrase boundary.
+
+In a ten-note Live mode run on the final runtime, the input and instrument WAV tracks showed a median onset difference of 21.6 ms (12.15–29.25 ms). The first Ramayan note measured 20.68 ms. A separate development run had a 66.28 ms outlier. Real device and acoustic latency remain unmeasured. The 450 ms default pause is a deliberate wait before the answer, separate from the live note path.
+
+The new browser test also exercises the bilingual guide, a complete Bhajan example and an offline audio render. It checks that a two-semitone transition keeps the same oscillator and the coupler follows at twice the frequency, then checks that output amplitude decays to silence. This does not establish subjective authenticity. Singer and musician listening tests remain important.
+
+## 2.0 review scope
 
 The development branch is `feature/intelligent-harmonium`, based on `286bce1` on main. The final runtime tested was `a51122c`. Later changes add the alternatives benchmark and documentation. The result is a working browser implementation for musical review. Live performance, device latency and acoustic realism still require field validation.
 
