@@ -50,7 +50,7 @@ const down = new Map(),
   sustained = new Set(),
   drones = ['Sa', 'Pa', 'Ma']
 const profile = new Profile((stats) => {
-  if ($('autoSa').checked && Number.isFinite(stats.sa)) changeSa(stats.sa)
+  if (!$('group').checked && $('autoSa').checked && Number.isFinite(stats.sa)) changeSa(stats.sa)
   if (stats.tempo) $('bpm').value = stats.tempo
   sync()
 })
@@ -69,7 +69,7 @@ const player = new Accompanist({
     if (!down.size) reveal(autoKey)
     // Fold the visual key only. A melody crossing B2–C3 must not drop an octave.
     if (!connected || !synth.join('live', pitch(n + 12 * num('oct')), v)) {
-      if (connected) release('live', 0.05 + 0.075 * synth.flow)
+      if (connected) release('live', 0.06 + 0.115 * synth.flow)
       sound(n, 'live', v, connected)
     }
     key(autoKey).classList.add('ai')
@@ -93,7 +93,7 @@ const player = new Accompanist({
   },
   line(line, match, playback) {
     if (synth.activeDrones.has('bhajan')) synth.toggleDrone('bhajan')
-    if ($('autoSa').checked && line.sa != null) {
+    if (!$('group').checked && $('autoSa').checked && line.sa != null) {
       changeSa(line.sa)
       $('autoSa').checked = false
       notice('Sa · ' + name(line.sa))
@@ -162,7 +162,10 @@ function release(id, seconds = 0.05) {
 function autoOff() {
   if (autoKey != null) key(autoKey).classList.remove('ai')
   autoKey = null
-  release('live', 0.065 + (val('mode') === 'live' ? 0.072 : 0.175) * (synth?.flow || 0))
+  release(
+    'live',
+    0.065 + (val('mode') === 'live' && !$('group').checked ? 0.072 : 0.255) * (synth?.flow || 0),
+  )
 }
 function cancel() {
   if (!playing) return
@@ -194,9 +197,9 @@ function replay(notes, times = 1, reply = false) {
         previous = notes[i - 1]
       const connected = previous && Math.abs(x.t - previous.t - previous.d) < 0.08
       const gap = next ? next.t - x.t - x.d : Infinity
-      const tail = gap < 0.085 ? 0.05 + 0.095 * synth.flow : 0.085 + 0.22 * synth.flow
+      const tail = gap < 0.085 ? 0.065 + 0.115 * synth.flow : 0.095 + 0.27 * synth.flow
       const joinNext =
-        next && gap >= -0.003 && gap < 0.07 && Math.abs(next.n - x.n) <= 2 && next.n !== x.n
+        next && gap >= -0.003 && gap < 0.07 && Math.abs(next.n - x.n) <= 3 && next.n !== x.n
       const voiceId = previousId || id
       events.push({ t, x, id: voiceId, connected, join: !!previousId })
       if (!joinNext) events.push({ t: t + x.d, id: voiceId, x, off: true, tail })
@@ -252,6 +255,7 @@ function config() {
     tuning: num('tune'),
     threshold: num('threshold') / 100,
     correct: $('correct').checked,
+    group: $('group').checked && !['manual', 'learn'].includes(val('mode')),
     gate: gate(),
     level: $('level').selectedIndex,
     sa: num('sa'),
@@ -281,6 +285,7 @@ function updateCue(frame, c) {
     teaching: profile.stage,
     practicing: practice.active,
   })
+  $('groupControl').hidden = ['manual', 'learn'].includes(val('mode'))
   $('example').hidden = !!input || !!profile.stage
   if (!input)
     $('example').textContent = playing ? tr('Stop playback', 'रोकें') : tr('Hear example', 'धुन सुनें')
@@ -327,7 +332,13 @@ function frame(f) {
     c.pause = Math.max(0.28, c.pause * 0.88)
   const x = player.frame(f, c, profile.model)
   if (x) reason = null
-  if (x && x.confidence > 0.92 && $('autoSa').checked && player.memory.recent.length >= 8) {
+  if (
+    !c.group &&
+    x &&
+    x.confidence > 0.92 &&
+    $('autoSa').checked &&
+    player.memory.recent.length >= 8
+  ) {
     const root = tonic(player.memory.recent)
     if (root != null) {
       changeSa(root)
@@ -344,7 +355,7 @@ function frame(f) {
   updateCue(f, c)
   const m = player.memory
   const detected = !f.echo && f.hz ? midi(f.hz, c.tuning) : null,
-    n = x?.n ?? (detected ? Math.round(detected) : null)
+    n = c.group ? player.live : (x?.n ?? (detected ? Math.round(detected) : null))
   $('note').textContent = n == null ? '—' : name(n)
   $('swara').textContent = n == null ? '' : swara(n)
   $('pitch').textContent = detected ? f.hz.toFixed(1) : '—'
@@ -353,7 +364,10 @@ function frame(f) {
   $('tempo').textContent = beat?.bpm ?? '—'
   const buffers = (ctx.baseLatency || 0) + (ctx.outputLatency || 0) + (input.settings.latency || 0)
   $('delay').textContent = Math.round(f.window + (f.queue || 0) + 1000 * buffers)
-  const cents = n == null ? '—' : Math.round((detected - n) * 100) + '¢'
+  const cents =
+    detected == null || n == null
+      ? '—'
+      : Math.round((detected - (c.group ? Math.round(detected) : n)) * 100) + '¢'
   $('diag').textContent = [
     input.node ? 'AudioWorklet' : 'Analyser fallback',
     'Tuner ' + cents,
@@ -594,7 +608,7 @@ function manualOff(id) {
   x.d = Math.max(0.035, now() - x.t)
   down.delete(id)
   if (pressed('sustain')) sustained.add(id)
-  else release(id, 0.055 + 0.14 * synth.flow)
+  else release(id, 0.075 + 0.22 * synth.flow)
   if (!Array.from(down.values()).some((y) => y.n === x.n)) key(x.n).classList.remove('on')
   overrideUntil = now() + 0.095
   if (!profile.stage) {
@@ -860,17 +874,33 @@ $('example').onclick = () => {
   if (input) return
   const c = config(),
     root = c.sa
-  const notes = [0, 2, 4, 7, 5, 4, 2, 0].map((n, i) => ({
-    n: n + root,
-    t: 0.32 * i,
-    d: i === 7 ? 0.58 : 0.307,
-    v: [0.54, 0.62, 0.72, 0.81, 0.71, 0.66, 0.55, 0.48][i],
-    dynamics: [
-      [0, 0.45],
-      [0.35, 0.76],
-      [0.88, 0.36],
-    ],
-  }))
+  // Let the air rise and fall across a whole line. Give the turn
+  // near Pa a little space and let the final Sa settle.
+  let t = 0
+  const notes = [
+    [0, 0.43, 0.38, 0.66],
+    [2, 0.19, 0.66, 0.73],
+    [4, 0.39, 0.73, 0.69],
+    [5, 0.15, 0.69, 0.8],
+    [7, 0.53, 0.8, 0.61],
+    [4, 0.27, 0.61, 0.59],
+    [2, 0.19, 0.59, 0.55],
+    [0, 0.71, 0.55, 0.19],
+  ].map(([step, d, start, end]) => {
+    const note = {
+      n: root + step,
+      t,
+      d,
+      v: start,
+      dynamics: [
+        [0, start],
+        [0.25, (start + end) / 2],
+        [0.65, end],
+      ],
+    }
+    t += d
+    return note
+  })
   if (['ramayan', 'bhajan'].includes(c.mode)) {
     const offset = notes.at(-1).t + notes.at(-1).d + c.pause
     const reply = answer({ notes }, c, null)
@@ -883,7 +913,32 @@ $('example').onclick = () => {
 }
 
 $('mode').onchange = changeMode
+$('autoSa').onchange = () => {
+  if ($('autoSa').checked && $('group').checked) {
+    $('group').checked = false
+    resetPhrase()
+    if (synth?.activeDrones.has('bhajan')) synth.toggleDrone('bhajan')
+  }
+}
+$('group').onchange = () => {
+  resetPhrase()
+  if (synth?.activeDrones.has('bhajan')) synth.toggleDrone('bhajan')
+  if ($('group').checked) {
+    $('autoSa').checked = false
+    notice(
+      tr(
+        'Group singing · Choose Sa to set the lowest note.',
+        'समूह गायन · सबसे नीचे का स्वर चुनने के लिए सा सेट करें।',
+      ),
+    )
+  }
+  updateCue()
+}
 $('sa').onchange = () => {
+  if ($('group').checked) {
+    resetPhrase()
+    if (synth?.activeDrones.has('bhajan')) synth.toggleDrone('bhajan')
+  }
   $('autoSa').checked = false
   changeSa(num('sa'))
 }

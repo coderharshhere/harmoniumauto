@@ -69,7 +69,10 @@ export class Phrases {
         this.breaths.push(gap)
         if (this.breaths.length > 16) this.breaths.shift()
       }
-      if (!this.current || sample.n !== this.current.n || gap > 0.085) {
+      if (!this.current || sample.n !== this.current.n || gap > 0.16) {
+        // A short unpitched consonant can leave the live reed sounding.
+        // Preserve that connection when the line is played back.
+        if (this.current && gap <= 0.16 && config.correct) this.last = time
         this.finish(time)
         this.times.push(time)
         if (this.times.length > 12) this.times.shift()
@@ -102,7 +105,7 @@ export class Phrases {
       if (this.curve.length > 65) this.curve.shift()
       if (k % 6 === 1) this.style = ornament(this.notes, this.curve)
       if (this.style) x.style = this.style
-    } else if (gap > 0.085) this.finish(time)
+    } else if (!config.bridge && gap > 0.085) this.finish(time)
     const beat = this.beat
     const pause = Math.max(
       config.pause,
@@ -137,7 +140,7 @@ export function answer(line, config, learned) {
   const rate = learned ? Math.min(2, Math.max(0.5, length(line.notes) / length(learned.notes))) : 1
   const playback = source.map((x) => ({
     ...x,
-    n: x.n + offset,
+    n: config.group ? config.sa + pc(x.n + offset - config.sa) : x.n + offset,
     t: (x.t - source[0].t) * rate,
     d: x.d * rate,
   }))

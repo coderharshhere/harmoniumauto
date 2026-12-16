@@ -1,5 +1,35 @@
 # Harmonium engineering and verification report
 
+## 2.2 connected singing
+
+The development branch `fix/connected-singing` starts at `de15905`. The earlier tracker could accept a new key after only a couple of observations, including a high overtone. It also released the reed while there was still sound between vowels. Raising gain alone made the speaker test less reliable.
+
+### Tracking and sound
+
+- Keep a running candidate and accumulate support in seconds. Conflicting or unvoiced frames reduce its support. With stabilization on, a clean solo onset can qualify after 5 ms of support. Ambiguous jumps greater than an octave can require 145 ms. A recently detected echo requires at least 24 ms of fresh support for a new attack. The browser latency display excludes these waits.
+- With a continuing signal, keep the reed through brief gaps up to 160 ms and reduce air pressure as the next vowel approaches. End the hold sooner for silence, manual takeover or speaker echo. Save connected timing in the phrase, including when the singer changes swara after a consonant.
+- Group singing maps the input into the selected twelve semitones before counting evidence. Alternating octaves can now sustain the same swara. It needs 16 ms of support on entry and up to 65 ms on changes. It deliberately sacrifices octave information. Fast ornaments may be missed and a change across the octave boundary can still jump. Leave it off for solo singing.
+- Adjust the quieter end of the mic expression curve, the reed gain and the pressure-dependent tone. The Studio main reed uses harmonic amplitudes and low partial phases estimated from the existing D3 sample. Closely spaced steps up to three semitones can use one source. Larger jumps crossfade. Both live and manual notes have softer attacks and the manual noise burst is gone. The example now has a continuous pressure curve and varied note lengths.
+
+### Verification
+
+- `npm test` passed 12 tests, including new cases for alternating registers, unpitched consonants, conflicting harmonics, onset confirmation after silence and expression. `node tests/performances.js` matched 32 of 32 synthetic lines and all 16 expected replies.
+- `npm run bench` measured 916 correct semitones across 918 synthetic pitched cases and no detections in 300 noise cases. Of the 916 correct onsets observed within the short fixtures, median time was 20.3 ms and p95 was 31.9 ms. These are streaming simulation times.
+- `python tests/browser.py` passed. In one ten-note Live singing run the median difference between mic and output WAV onsets was 23.5 ms, range 18.9–31.2 ms. A development run reached 70 ms. These use headless Chromium and a virtual microphone. Phone hardware, room acoustics and Bluetooth delays remain unmeasured.
+- `python tests/devotional.py` passed quiet Ramayan, delayed speaker return for Ramayan and Bhajan, the Hindi control check, example playback and the offline coupler and fade render.
+
+### Mixed-input check
+
+A separate local check fed the same 38 seconds of mixed audio into Chromium through a virtual mic with default Live singing controls. Counts use changes in the live note and include returns from silence. Duration here measures note commands, before applying release tails. The RMS level is from the instrument-only recorder track with unchanged volume.
+
+| Version | Starts | Under 80 ms | Changes of 10 or more semitones | Active seconds | RMS dBFS |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 2.1 | 176 | 117 | 111 | 17.27 | −35.8 |
+| 2.2 solo | 46 | 2 | 13 | 16.18 | −27.6 |
+| 2.2 Group singing | 52 | 4 | 3 | 17.71 | −27.0 |
+
+These are individual runs. Browser scheduling changes the exact counts. The mixture has no isolated lead or reference score, so the check measures fragmentation and signal level only. A more stable line can still miss a note or follow the wrong instrument. No source media, recorded output or extracted pitch trace is in the repository.
+
 ## 2.1 follow-up on live voice and devotional modes
 
 The follow-up branch `fix/expressive-live-follow` starts at the merged 2.0 release `8b72bab`. The changes below were checked in headless Chromium on Linux. Run `python3 tests/devotional.py` alongside the earlier test commands. The original 2.0 report follows for comparison.
