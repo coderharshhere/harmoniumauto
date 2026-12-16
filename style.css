@@ -1026,6 +1026,12 @@ nav button {
   padding: 8px 24px;
   min-height: 50px;
 }
+#groupControl {
+  gap: 7px;
+  color: var(--mint);
+  font-size: 13px;
+  cursor: pointer;
+}
 #cue {
   color: #d4ded8;
   line-height: 1.55;
@@ -1093,6 +1099,7 @@ nav button {
 }
 @media (max-width: 650px) {
   .prompts {
+    flex-wrap: wrap;
     padding: 9px 12px;
     gap: 10px;
   }
@@ -1108,9 +1115,14 @@ nav button {
     flex-wrap: wrap;
   }
   #example {
+    margin-left: auto;
     padding: 0 8px;
   }
+  #inputLevel[hidden] + #cue {
+    flex-basis: 100%;
+  }
   #cue {
+    flex-basis: 65%;
     font-size: 12px;
   }
   .title h2 {

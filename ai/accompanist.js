@@ -22,8 +22,13 @@ export class Accompanist {
     const { io, memory: m } = this
     const sample = this.tracker.track(frame, c)
     if (sample) io.cancel()
-    const strong = sample && sample.confidence > 0.9
-    const result = m.step(sample, frame.time, { ...c, breath: (model?.stats.breath || 0) * 1.45 })
+    const gap = frame.time - m.last
+    const bridge = !frame.echo && frame.rms >= c.gate && gap < 0.16 && c.correct
+    const result = m.step(sample, frame.time, {
+      ...c,
+      bridge,
+      breath: (model?.stats.breath || 0) * 1.45,
+    })
     if (result.onset) {
       const beat = m.beat
       io.onset(sample, beat)
@@ -40,12 +45,17 @@ export class Accompanist {
         ) < 0.12
       const accent = c.level >= 2 && onBeat ? 1.06 : 1
       const level = [0.88, 0.75, 0.59, 0.64, 0.68][c.level] * accent
+      this.pressure = sample.v * level
       if (this.live !== sample.n) {
         this.live = sample.n
-        io.play(sample.n, sample.v * level)
-      } else if (strong) io.expression(sample.v * level)
-    } else if (c.override || frame.time - m.last > [0.044, 0.085, 0.145, 0.115, 0.125][c.level])
+        io.play(sample.n, this.pressure)
+      } else io.expression(this.pressure)
+    } else if (c.override || (!bridge && gap > [0.06, 0.1, 0.145, 0.115, 0.125][c.level]))
       this.release()
+    else if (this.live != null && gap > 0.045) {
+      // Let the air fall gently while waiting for the next vowel.
+      io.expression(this.pressure * Math.max(0.45, 1 - 4.5 * (gap - 0.045)))
+    }
     if (result.line) {
       const line = result.line
       const match = model && recall(model, line)

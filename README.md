@@ -7,16 +7,20 @@ A browser harmonium for singing, devotional call and response, manual playing an
 1. Check out the review branch and run the static server from the repository root.
 
    ```sh
-   git clone -b fix/expressive-live-follow https://github.com/coderharshhere/harmoniumauto.git
+   git clone -b fix/connected-singing https://github.com/coderharshhere/harmoniumauto.git
    cd harmoniumauto
    python3 -m http.server 3000 --bind 127.0.0.1
    ```
 
 2. Open **http://localhost:3000/** in a current browser. Windows users with Python on PATH can double-click **Start_Harmonium.bat**. Use HTTPS for remote devices. Opening index.html as a local file will fail.
-3. Put on wired headphones. Choose a playing mode, set **Scale (Sa)** and click **Enable mic**. Allow access and sing a sustained vowel. The actual detected octave appears in the monitor. The keyboard shows the nearest playable octave for out-of-range notes, while the audio retains the sung octave.
+3. Put on wired headphones. Choose a playing mode, set **Scale (Sa)** and click **Enable mic**. Allow access and sing a sustained vowel. In solo use the actual detected octave appears in the monitor. The keyboard shows the nearest playable octave for out-of-range notes, while the audio retains the sung octave.
 4. Try **Ramayan / Manas** with **Sa Ga Pa Re**. Pause for about half a second. The instrument should repeat your line. Sing again to interrupt it. Press **Esc** to silence the instrument and close the microphone.
 
 Choose **How to play** to read instructions in the current language and jump directly to a control panel. With the mic off, **Hear example** plays a short melody. In Ramayan and Bhajan it also demonstrates the pause and your selected reply. Once listening, watch the mic bar and the count of notes needed to trigger an answer. A countdown starts during your pause.
+
+**Several people singing together?** Turn on **Group singing** beside the cue. Choose **Scale (Sa)** as the bottom of the octave. Try C3 for a lower sound or C4 for a higher sound. The green key, saved notes and replies stay between that Sa and Ni before output transposition. The Hz meter continues to show the detected frequency. Selecting automatic Sa turns group mode off. Switching the grouping or its Sa clears the current unfinished line. Leave grouping off for solo octave changes. The detector still follows one melody and can pick up an instrument in a mixed recording.
+
+**Check the sound** with the mic off. Start at a comfortable volume and use **Hear example**. If it is quiet, check the device output and the Volume slider, then keep the Male reed enabled. Mic sensitivity affects detection. Raise Note softness under Accompaniment for smoother transitions. The footer reads **HARSH HARMONIUM 2.2**. If an older offline copy appears, close the other tabs for this site and reopen it online.
 
 The main screen has volume, scale, transpose, bellows pressure, keyboard labels, stops and live meters. Scroll down for the detailed panels. Switch between English and Hindi with the header button. Some diagnostics, instrument names and training actions remain in English.
 
@@ -36,7 +40,7 @@ Mode changes set initial accompaniment levels and repeat sections. **Accompanime
 
 ### Sound and rhythm
 
-- The Studio, Warm and Bright profiles shape an asymmetric reed airflow spectrum with register-dependent filters, slight detuning, pressure modulation, a manual key transient and attack/release envelopes. **Note softness** controls swelling, small pitch transitions and fades. Higher values smooth the sound. Nearby sung notes share a reed, larger intervals crossfade and response notes carry the volume changes of the sung line. **Original sample** lazily loads the repository's existing reed and room recordings. Modeled reeds play during loading. Reed stops, tuning, octave, transpose and the octave coupler apply to new attacks. Enable at least one reed. Sa, Pa and Ma drone stops latch independently.
+- The Studio, Warm and Bright profiles shape an asymmetric reed airflow spectrum with register-dependent filters, slight detuning, pressure-dependent brightness and gradual attacks and releases. **Note softness** controls swelling, small pitch transitions and fades. Higher values smooth the sound. Nearby sung notes share a reed, larger intervals crossfade and response notes carry the volume changes of the sung line. **Original sample** lazily loads the repository's existing reed and room recordings. Modeled reeds play during loading. Reed stops, tuning, octave, transpose and the octave coupler apply to new attacks. Enable at least one reed. Sa, Pa and Ma drone stops latch independently.
 - The scale selector sets the tonic for Sargam and drones. Transpose shifts instrument output by semitones. A4 changes detection and instrument tuning. Reed spread adjusts outer registers in cents. Save or recall one local sound and response preset.
 - In **Rhythm**, choose Dadra, Keharwa, Teentaal, Rupak, Ektaal, Bhajan or Chaupai. Turn on Rhythm and the desired tracks. Tabla, dholak, manjira and metronome have independent level, mute and half/normal/double rate. These are synthesized approximations. **Follow tempo** waits for at least three consistent onset intervals and pauses if the pulse disappears. Select the taal yourself. Tanpura runs independently with Pa, Ma or a synthesized Ni pairing.
 - The keyboard supports simultaneous pointers and slides. On narrow screens use the slider under the keys to pan. **MIDI** explicitly requests access and listens on all channels to C3–C6 and sustain pedal CC64 in browsers with Web MIDI.

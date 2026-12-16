@@ -201,3 +201,84 @@ test('PCM header, signed samples and format 0 MIDI', async () => {
   assert.equal(data.getUint32(0), 0x4d546864)
   assert.equal(data.byteLength - 22, data.getUint32(18))
 })
+
+test('intermittent harmonics and consonants do not cut a sung line into taps', () => {
+  const events = [],
+    lines = []
+  let time = 0
+  const player = new Accompanist({
+    play(n) {
+      events.push(n)
+    },
+    off() {
+      events.push('off')
+    },
+    expression() {},
+    onset() {},
+    cancel() {},
+    reply() {},
+    line(x) {
+      lines.push(x)
+    },
+  })
+  const send = (n, frames, rms = 0.034, confidence = 0.91) => {
+    for (let k = 0; k < frames; k++) {
+      time += 0.005
+      player.frame(
+        { time, hz: n ? freq(n) : 0, rms, confidence },
+        { ...config, mode: 'live', level: 0 },
+      )
+    }
+  }
+  send(52, 32)
+  for (let i = 0; i < 6; i++) {
+    send(76, 7)
+    send(52, 5)
+  }
+  send(0, 18, 0.015, 0)
+  send(54, 50)
+  send(0, 150, 0, 0)
+  assert.deepEqual(events, [52, 54, 'off'])
+  assert.deepEqual(
+    lines[0].notes.map((x) => x.n),
+    [52, 54],
+  )
+  const [a, b] = lines[0].notes
+  assert.ok(Math.abs(a.t + a.d - b.t) < 0.001)
+})
+
+test('group singing follows the swara across registers and answers in the selected octave', () => {
+  const h = harness()
+  const group = { ...config, group: true, sa: 57 }
+  for (const n of [57, 61, 64, 59]) {
+    for (let j = 0; j < 16; j++) h.feed(n + ((j % 3) - 1) * 12, 0.015, group)
+  }
+  h.feed(0, 0.8, group)
+  const expected = [57, 61, 64, 59]
+  assert.deepEqual(h.events, expected)
+  assert.deepEqual(
+    h.replies[0].map((x) => x.n),
+    expected,
+  )
+  const taught = { notes: notes(), answer: notes([48, 76, 79]) }
+  assert.deepEqual(
+    answer(line, group, taught).map((x) => x.n),
+    [60, 64, 67],
+  )
+})
+
+test('new attacks after silence need confirmation, then react to the singer’s volume', () => {
+  const tracker = new Tracker()
+  const send = (time, rms, hz = freq(60)) =>
+    tracker.track({ time, rms, hz, confidence: 0.98 }, config)
+  assert.equal(send(0, 0.009), null)
+  const quiet = send(0.01, 0.009)
+  assert.ok(quiet.v > 0.3)
+  let louder
+  for (let i = 2; i <= 15; i++) louder = send(i * 0.01, 0.095)
+  const soft = send(0.16, 0.009)
+  assert.ok(louder.v > quiet.v * 1.6 && soft.v < louder.v && soft.v > quiet.v)
+  send(0.28, 0, 0)
+  assert.equal(send(0.3, 0.02), null)
+  assert.equal(send(0.31, 0.02).n, 60)
+})

@@ -1,6 +1,6 @@
 // Bump for shell changes. Scope the cache name to support multiple Pages sites.
 const prefix = 'harmonium:' + self.registration.scope
-const cacheName = prefix + 'v2.1.0'
+const cacheName = prefix + 'v2.2.0'
 const shell = [
   './',
   'index.html',
