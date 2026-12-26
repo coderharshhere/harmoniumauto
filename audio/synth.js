@@ -308,8 +308,9 @@ export class HarmoniumSynth {
     // The microphone already controls expression. Give its quieter
     // velocities enough headroom above the accompaniment and room return.
     const gain = (automatic ? 0.395 : 0.35) * (isCouplerNote ? 0.46 : 1)
-    const attack =
-      0.013 + this.flow * (connected ? 0.033 : 0.068) + 0.008 * (1.1 - this.bellowsPressure)
+    const attack = noteId === 'live'
+      ? 0.009 + this.flow * (connected ? 0.009 : 0.018)
+      : 0.013 + this.flow * (connected ? 0.033 : 0.068) + 0.008 * (1.1 - this.bellowsPressure)
     const target = gain * velocity
     // Audible within a render quantum, then swell toward bellows pressure.
     noteGain.gain.setValueAtTime(0, now)
@@ -337,6 +338,7 @@ export class HarmoniumSynth {
         src.setPeriodicWave(this.waves[type])
         src.frequency.value = hz
       }
+      src.reedCents = spread * this.spread
       src.detune.setValueAtTime(spread * this.spread - 6, now)
       src.detune.setTargetAtTime(spread * this.spread, now, 0.018)
       const filter = this.ctx.createBiquadFilter()
@@ -402,6 +404,17 @@ export class HarmoniumSynth {
     }
     this.express(id, velocity)
     return true
+  }
+  bendLive(offset) {
+    // Retain a little vocal inflection, without chasing unstable half-steps.
+    const cents = Math.max(-24, Math.min(24, offset * 65))
+    for (const id of ['live', 'live_c']) {
+      const v = this.activeNotes.get(id)
+      if (!v || Math.abs(cents - v.bend) < 1) continue
+      v.bend = cents
+      for (const src of v.voices)
+        src.detune.setTargetAtTime(src.reedCents + cents, this.ctx.currentTime, 0.022)
+    }
   }
   express(id, velocity, offset = 0) {
     for (const key of [id, id + '_c']) {
@@ -582,7 +595,7 @@ export class HarmoniumSynth {
     return `${prefix}${closest.name}.wav`
   }
 
-  async startTanpura(rootFreq, mode = 'pa', volume = 0.4) {
+  async startTanpura(rootFreq, mode = 'pa', volume = 0.4, synced = false) {
     this.stopTanpura()
     const token = this.request
     this.tanpuraState.playing = true
@@ -595,6 +608,7 @@ export class HarmoniumSynth {
     this.tanpuraGain.gain.setValueAtTime(0, now)
     this.tanpuraGain.gain.linearRampToValueAtTime(volume, now + 0.3)
 
+    if (synced) return
     if (mode === 'ni') return this._startSyntheticTanpura(rootFreq, mode)
     const fileName = this._getTanpuraFileName(rootFreq, mode)
     const url = `audio/samples/${fileName}`
@@ -678,8 +692,14 @@ export class HarmoniumSynth {
     pluckString()
   }
 
-  _pluckTanpuraString(frequency) {
-    const now = this.ctx.currentTime
+  tanBeat(index, time) {
+    const { playing, rootFreq, mode } = this.tanpuraState
+    if (!playing) return
+    const first = mode === 'ma' ? 2 / 3 : mode === 'ni' ? 0.9375 : 0.75
+    this._pluckTanpuraString(rootFreq * [first, 1, 1, 0.5][index % 4], time)
+  }
+
+  _pluckTanpuraString(frequency, now = this.ctx.currentTime) {
     const strGain = this.ctx.createGain()
     strGain.gain.setValueAtTime(0, now)
     strGain.gain.linearRampToValueAtTime(0.45, now + 0.04)

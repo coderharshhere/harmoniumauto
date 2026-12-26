@@ -75,10 +75,12 @@ const player = new Accompanist({
     key(autoKey).classList.add('ai')
   },
   off: autoOff,
+  bend: (offset) => synth.bendLive(offset),
   expression: (v) => synth.express('live', v),
   onset(x, p) {
     practice.input(x)
-    if (!beat && p && $('sync').checked) rhythm?.align(p.at, p.bpm)
+    if (!p && beat && $('sync').checked && x.time - beat.at < 3) return
+    if (p && $('sync').checked) rhythm?.align(p.at, p.bpm)
     if (p?.bpm !== beat?.bpm) {
       beat = p
       updateRhythm()
@@ -131,7 +133,8 @@ function audio() {
   if (!ctx) {
     ctx = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: 'interactive' })
     synth = new HarmoniumSynth(ctx)
-    rhythm = new Rhythm(ctx, synth.mix, (i, bol, t) => {
+    rhythm = new Rhythm(ctx, synth.mix, (i, bol, t, count) => {
+      if (pressed('tan') && count % 2 === 0) synth.tanBeat(count / 2, t)
       setTimeout(
         () => {
           if (pressed('run')) $('beat').textContent = i + 1 + ' · ' + bol
@@ -164,7 +167,7 @@ function autoOff() {
   autoKey = null
   release(
     'live',
-    0.065 + (val('mode') === 'live' && !$('group').checked ? 0.072 : 0.255) * (synth?.flow || 0),
+    0.065 + (['live', 'sangat'].includes(val('mode')) && !$('group').checked ? 0.072 : 0.255) * (synth?.flow || 0),
   )
 }
 function cancel() {
@@ -285,8 +288,8 @@ function updateCue(frame, c) {
     teaching: profile.stage,
     practicing: practice.active,
   })
-  const robot = val('mode') === 'robot'
-  $('robot').setAttribute('aria-pressed', String(robot))
+  const robot = ['robot', 'sangat'].includes(val('mode'))
+  $('robot').setAttribute('aria-pressed', String(val('mode') === 'sangat'))
   for (const id of ['level', 'part', 'minimum']) $(id).disabled = robot
   $('groupControl').hidden = ['manual', 'learn', 'robot'].includes(val('mode'))
   $('example').hidden = !!input || !!profile.stage
@@ -509,7 +512,7 @@ function tuneDrones() {
 function tanpura() {
   if (!pressed('tan')) return synth?.stopTanpura()
   const n = val('root') === 'sa' ? 60 + pc(num('sa') + trans) : num('root')
-  synth.startTanpura(pitch(n), val('pair'), num('tanVol') / 100)
+  synth.startTanpura(pitch(n), val('pair'), num('tanVol') / 100, pressed('run'))
 }
 function updateRhythm() {
   const bpm = $('sync').checked ? beat?.bpm : num('bpm')
@@ -550,9 +553,20 @@ function sync() {
   synth.reverbGain.gain.setTargetAtTime(num('room') / 100, now(), 0.03)
   synth.setTanpuraVolume(num('tanVol') / 100)
 }
+let rhythmBeforeSangat
 function changeMode() {
   reason = null
   const mode = val('mode')
+  if (mode === 'sangat' && !rhythmBeforeSangat) {
+    rhythmBeforeSangat = { run: pressed('run'), sync: $('sync').checked }
+    set('run', true)
+    $('sync').checked = true
+  } else if (mode !== 'sangat' && rhythmBeforeSangat) {
+    set('run', rhythmBeforeSangat.run)
+    $('sync').checked = rhythmBeforeSangat.sync
+    rhythmBeforeSangat = null
+  }
+  if (pressed('tan')) tanpura()
   beat = null
   updateRhythm()
   player.stop()
@@ -563,6 +577,7 @@ function changeMode() {
   $('level').selectedIndex = {
     live: 0,
     robot: 0,
+    sangat: 0,
     pro: 2,
     ramayan: 4,
     bhajan: 1,
@@ -638,6 +653,7 @@ function lift() {
   set('sustain', false)
 }
 function panic() {
+  if (rhythmBeforeSangat) rhythmBeforeSangat.run = false
   stop()
   for (const id of down.keys()) manualOff(id)
   lift()
@@ -918,9 +934,9 @@ $('example').onclick = () => {
 
 let previousMode = 'live'
 $('robot').onclick = () => {
-  const active = val('mode') === 'robot'
+  const active = val('mode') === 'sangat'
   if (!active) previousMode = val('mode')
-  $('mode').value = active ? previousMode : 'robot'
+  $('mode').value = active ? previousMode : 'sangat'
   changeMode()
 }
 $('mode').onchange = changeMode
@@ -989,7 +1005,11 @@ for (const id of [
     updateCue()
     if (drones.includes(id)) tuneDrones()
     else if (id === 'tan') tanpura()
-    else if (tracks.includes(id) || id === 'run') updateRhythm()
+    else if (id === 'run') {
+      if (pressed('tan')) tanpura()
+      updateRhythm()
+    }
+    else if (tracks.includes(id)) updateRhythm()
     else sync()
   }
 for (const id of ['plus', 'minus'])

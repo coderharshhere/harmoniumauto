@@ -13,48 +13,64 @@ export class Rhythm {
     this.tracks = {}
   }
   align(at, bpm) {
-    // Once three consistent inter-onset intervals establish a pulse, join
-    // the next beat on the audio clock rather than guessing the sam.
-    this.anchor = at + 60 / bpm
+    const period = 60 / bpm
+    if (!this.next) this.anchor = at + period
+    else {
+      // Only follow nearby beats. Subdivisions and pickups must not move the sam.
+      const full = this.next + (this.slot % 2) * this.half
+      const error = at - full - Math.round((at - full) / period) * period
+      if (Math.abs(error) < period * 0.2)
+        this.next += Math.max(-0.012, Math.min(0.012, error * 0.3))
+    }
   }
   update(c) {
     this.pattern = taals[c.taal].split(' ')
+    const running = c.running && c.bpm
+    const now = this.ctx.currentTime
     for (const [name, x] of Object.entries(c.tracks)) {
-      const track = (this.tracks[name] ??= { out: this.ctx.createGain(), step: 0, time: 0 })
-      if (!track.connected) {
-        track.out.connect(this.destination)
-        track.connected = true
+      if (!this.tracks[name]) {
+        const out = this.ctx.createGain()
+        out.connect(this.destination)
+        this.tracks[name] = { out }
       }
-      track.out.gain.setTargetAtTime(
-        x.on && c.running && c.bpm ? x.volume : 0,
-        this.ctx.currentTime,
-        0.01,
-      )
-      track.period = 60 / (c.bpm * x.speed)
-      if (!x.on || !c.running || !c.bpm) track.time = 0
-      else if (!track.time) {
-        track.time = this.anchor > this.ctx.currentTime ? this.anchor : this.ctx.currentTime + 0.01
-        track.step = 0
-      }
+      const track = this.tracks[name]
+      track.on = x.on
+      track.stride = 2 / x.speed
+      track.out.gain.setTargetAtTime(x.on && running ? x.volume : 0, now, 0.01)
     }
-    clearInterval(this.timer)
-    if (c.running && c.bpm) {
-      this.tick()
+    if (!running) {
+      clearInterval(this.timer)
+      this.next = this.anchor = 0
+      return
+    }
+    this.half = 30 / c.bpm
+    if (!this.next) {
+      this.slot = 0
+      this.next = this.anchor > now ? this.anchor : now + 0.01
       this.timer = setInterval(() => this.tick(), 25)
     }
+    this.tick()
   }
   tick() {
     const now = this.ctx.currentTime
-    for (const [name, track] of Object.entries(this.tracks)) {
-      if (!track.time) continue
-      if (track.time < now - 0.1) track.time = now
-      while (track.time < now + 0.09) {
-        const index = track.step++ % this.pattern.length
-        const bol = this.pattern[index]
-        this.strike(track.out, track.time, name, bol, index)
-        if (track.time >= now) this.beat(index, bol, track.time)
-        track.time += track.period
+    if (!this.next) return
+    // Skip missed slots after a suspended tab without shifting the cycle.
+    const missed = Math.max(0, Math.ceil((now - 0.025 - this.next) / this.half))
+    this.slot += missed
+    this.next += missed * this.half
+    while (this.next < now + 0.09) {
+      const t = Math.max(now, this.next)
+      if (this.slot % 2 === 0) {
+        const i = (this.slot / 2) % this.pattern.length
+        this.beat(i, this.pattern[i], t, this.slot / 2)
       }
+      for (const [name, track] of Object.entries(this.tracks)) {
+        if (!track.on || this.slot % track.stride) continue
+        const index = (this.slot / track.stride) % this.pattern.length
+        this.strike(track.out, t, name, this.pattern[index], index)
+      }
+      this.slot++
+      this.next += this.half
     }
   }
   strike(out, t, name, bol, index) {

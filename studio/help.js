@@ -160,6 +160,10 @@ export function cue({
       'Manual override. Release held keys and sustain to resume.',
       'संगत के लिए कुंजियाँ छोड़ें और स्वर बनाए रखें बंद करें।',
     )
+  else if (mode === 'sangat')
+    text = !input
+      ? tr('Enable mic to play along live. Use headphones.', 'लाइव संगत के लिए माइक चालू करें और हेडफ़ोन पहनें।')
+      : tr('Live sangat · Sing four steady notes to set the beat.', 'लाइव संगत · ताल के लिए चार स्वर बराबर अंतर पर गाएँ।')
   else if (mode === 'robot') {
     const remaining = frame && count ? pause - (frame.time - m.last) : pause
     text = !input

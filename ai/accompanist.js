@@ -56,6 +56,7 @@ export class Accompanist {
         this.live = sample.n
         io.play(sample.n, this.pressure)
       } else io.expression(this.pressure)
+      if (c.mode === 'sangat') io.bend?.(sample.pitch - sample.n)
     } else if (c.override || (!bridge && gap > [0.06, 0.1, 0.145, 0.115, 0.125][c.level]))
       this.release()
     else if (this.live != null && gap > 0.045) {
@@ -69,7 +70,7 @@ export class Accompanist {
         robot ||
         c.mode === 'ramayan' ||
         c.mode === 'bhajan' ||
-        ([3, 4].includes(c.level) && !['learn', 'manual'].includes(c.mode))
+        ([3, 4].includes(c.level) && !['learn', 'manual', 'sangat'].includes(c.mode))
       const respond = allow && result.respond && !c.override && !match?.reject
       const playback = !respond
         ? null
