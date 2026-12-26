@@ -20,6 +20,12 @@ export class Accompanist {
   }
   frame(frame, c, model) {
     const { io, memory: m } = this
+    const robot = c.mode === 'robot'
+    if (robot) {
+      // Keep the detected octave and let the user's pause set the response time.
+      c = { ...c, group: false, minNotes: 1 }
+      model = null
+    }
     const sample = this.tracker.track(frame, c)
     if (sample) io.cancel()
     const gap = frame.time - m.last
@@ -35,7 +41,7 @@ export class Accompanist {
       const seq = m.notes.map((x) => x.n).concat(sample.n)
       this.next = model && predict(model, seq)
     }
-    if (sample && !c.override && c.mode !== 'learn') {
+    if (sample && !robot && !c.override && c.mode !== 'learn') {
       const beat = m.beat
       const onBeat =
         beat &&
@@ -60,11 +66,16 @@ export class Accompanist {
       const line = result.line
       const match = model && recall(model, line)
       const allow =
+        robot ||
         c.mode === 'ramayan' ||
         c.mode === 'bhajan' ||
         ([3, 4].includes(c.level) && !['learn', 'manual'].includes(c.mode))
       const respond = allow && result.respond && !c.override && !match?.reject
-      const playback = respond ? answer(line, c, match?.answer ? match : null) : null
+      const playback = !respond
+        ? null
+        : robot
+          ? line.notes
+          : answer(line, c, match?.answer ? match : null)
       io.line(line, match, playback)
       if (playback) io.reply(playback, c.repeats)
       this.next = null

@@ -255,7 +255,7 @@ function config() {
     tuning: num('tune'),
     threshold: num('threshold') / 100,
     correct: $('correct').checked,
-    group: $('group').checked && !['manual', 'learn'].includes(val('mode')),
+    group: $('group').checked && !['manual', 'learn', 'robot'].includes(val('mode')),
     gate: gate(),
     level: $('level').selectedIndex,
     sa: num('sa'),
@@ -285,7 +285,10 @@ function updateCue(frame, c) {
     teaching: profile.stage,
     practicing: practice.active,
   })
-  $('groupControl').hidden = ['manual', 'learn'].includes(val('mode'))
+  const robot = val('mode') === 'robot'
+  $('robot').setAttribute('aria-pressed', String(robot))
+  for (const id of ['level', 'part', 'minimum']) $(id).disabled = robot
+  $('groupControl').hidden = ['manual', 'learn', 'robot'].includes(val('mode'))
   $('example').hidden = !!input || !!profile.stage
   if (!input)
     $('example').textContent = playing ? tr('Stop playback', 'रोकें') : tr('Hear example', 'धुन सुनें')
@@ -328,7 +331,7 @@ function frame(f) {
     return
   }
   const c = config()
-  if (!c.override && player.next?.next === 'end' && player.next.confidence >= 0.8)
+  if (c.mode !== 'robot' && !c.override && player.next?.next === 'end' && player.next.confidence >= 0.8)
     c.pause = Math.max(0.28, c.pause * 0.88)
   const x = player.frame(f, c, profile.model)
   if (x) reason = null
@@ -559,6 +562,7 @@ function changeMode() {
   if (synth?.activeDrones.has('bhajan')) synth.toggleDrone('bhajan')
   $('level').selectedIndex = {
     live: 0,
+    robot: 0,
     pro: 2,
     ramayan: 4,
     bhajan: 1,
@@ -901,9 +905,9 @@ $('example').onclick = () => {
     t += d
     return note
   })
-  if (['ramayan', 'bhajan'].includes(c.mode)) {
+  if (['ramayan', 'bhajan', 'robot'].includes(c.mode)) {
     const offset = notes.at(-1).t + notes.at(-1).d + c.pause
-    const reply = answer({ notes }, c, null)
+    const reply = c.mode === 'robot' ? notes.slice() : answer({ notes }, c, null)
     const stride = reply.at(-1).t + reply.at(-1).d + 0.24
     for (let i = 0; i < c.repeats; i++)
       notes.push(...reply.map((x) => ({ ...x, t: x.t + offset + i * stride })))
@@ -912,6 +916,13 @@ $('example').onclick = () => {
   replay(notes)
 }
 
+let previousMode = 'live'
+$('robot').onclick = () => {
+  const active = val('mode') === 'robot'
+  if (!active) previousMode = val('mode')
+  $('mode').value = active ? previousMode : 'robot'
+  changeMode()
+}
 $('mode').onchange = changeMode
 $('autoSa').onchange = () => {
   if ($('autoSa').checked && $('group').checked) {
