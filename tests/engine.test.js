@@ -282,3 +282,24 @@ test('new attacks after silence need confirmation, then react to the singer’s 
   assert.equal(send(0.3, 0.02), null)
   assert.equal(send(0.31, 0.02).n, 60)
 })
+
+test('robot listens silently, preserves octave, rests and dynamics, and yields to singing', () => {
+  const h = harness()
+  const c = { ...config, mode: 'robot', group: true, sa: 60, part: 'half' }
+  h.feed(52, 0.3, c)
+  h.feed(0, 0.2, c)
+  h.feed(64, 0.45, c)
+  h.feed(0, 0.4, c)
+  assert.deepEqual(h.events, [])
+  assert.equal(h.replies.length, 0)
+  h.feed(0, 0.25, c)
+  const [a, b] = h.replies[0]
+  assert.deepEqual(h.replies[0].map(x => x.n), [52, 64])
+  assert.ok(Math.abs(b.t - a.t - 0.5) < 0.03)
+  assert.ok(Math.abs(a.d - 0.3) < 0.03 && Math.abs(b.d - 0.45) < 0.03)
+  assert.deepEqual(h.replies[0], h.lines[0].x.notes)
+  h.feed(62, 0.25, c)
+  assert.deepEqual(h.events, ['interrupt'])
+  h.feed(0, 0.7, c)
+  assert.deepEqual(h.replies[1].map(x => x.n), [62])
+})

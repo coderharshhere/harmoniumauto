@@ -160,6 +160,14 @@ export function cue({
       'Manual override. Release held keys and sustain to resume.',
       'संगत के लिए कुंजियाँ छोड़ें और स्वर बनाए रखें बंद करें।',
     )
+  else if (mode === 'robot') {
+    const remaining = frame && count ? pause - (frame.time - m.last) : pause
+    text = !input
+      ? tr('Enable mic, sing solo, then pause. Robot repeats your line.', 'माइक चालू करें, अकेले गाएँ और रुकें। रोबोट वही धुन बजाएगा।')
+      : count && remaining < pause - 0.1
+        ? tr('Robot plays in ', 'रोबोट बजाएगा ') + Math.max(0, remaining).toFixed(1) + ' s'
+        : tr('Listening · Notes ', 'सुन रहा है · स्वर ') + count + tr(' · Pause ', ' · विराम ') + pause.toFixed(2) + ' s'
+  }
   else if (frame && count && replies) {
     const gap = frame.time - m.last
     text =
