@@ -67,6 +67,9 @@ export class Tracker {
         else if (distance < 0.94) wait = 0.035
         else wait = clean ? 0.012 : 0.025
       }
+      if (config.mode === 'sangat' && !config.group && clean &&
+          Math.abs(pitch - n) < 0.24 && (prior == null || distance < 5.3))
+        wait = 0.005
       if (time - this.echo < 0.12) wait = Math.max(wait, 0.024)
       if (this.support + 1e-6 < wait) return null
     }

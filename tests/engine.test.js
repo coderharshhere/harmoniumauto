@@ -303,3 +303,17 @@ test('robot listens silently, preserves octave, rests and dynamics, and yields t
   h.feed(0, 0.7, c)
   assert.deepEqual(h.replies[1].map(x => x.n), [62])
 })
+
+test('live sangat follows quick steps without waiting for a phrase or answering twice', () => {
+  const h = harness()
+  const c = { ...config, mode: 'sangat' }
+  h.feed(60, 0.08, c)
+  h.feed(62, 0.015, c)
+  assert.deepEqual(h.events, [60, 62])
+  h.feed(62, 0.07, c)
+  h.feed(64, 0.08, c)
+  h.feed(65, 0.08, c)
+  h.feed(0, 0.8, c)
+  assert.deepEqual(h.events, [60, 62, 64, 65])
+  assert.equal(h.replies.length, 0)
+})
